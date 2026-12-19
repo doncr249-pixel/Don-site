@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>متجر الطبيعة | منتجات العناية الطبيعية</title>
 <meta name="description" content="منتجات عناية طبيعية بتوصيل لـ 58 ولاية، الدفع عند الاستلام أو بالبطاقة الذهبية / CIB.">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#1f6f5c">
+<link rel="canonical" href="https://doncr249-pixel.github.io/Don-site/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ar_DZ">
+<meta property="og:site_name" content="متجر الطبيعة">
+<meta property="og:title" content="متجر الطبيعة | منتجات العناية الطبيعية">
+<meta property="og:description" content="منتجات عناية طبيعية بتوصيل لـ 58 ولاية، الدفع عند الاستلام أو بالبطاقة الذهبية / CIB.">
+<meta property="og:url" content="https://doncr249-pixel.github.io/Don-site/">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Store","name":"متجر الطبيعة","url":"https://doncr249-pixel.github.io/Don-site/","description":"منتجات عناية طبيعية بتوصيل لـ 58 ولاية","areaServed":{"@type":"Country","name":"الجزائر"},"currenciesAccepted":"DZD","paymentAccepted":"Cash, Edahabia, CIB"}</script>
 <style>
 :root{--main:#1f6f5c;--main-d:#164f41;--accent:#e8a33d;--bg:#faf8f4;--card:#fff;--text:#222;--muted:#6b6b6b;--line:#eee}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -71,6 +82,9 @@ footer a{color:var(--accent)}
 .pay input{display:none}
 .pay input:checked+span{color:var(--main);font-weight:bold}
 .pay label:has(input:checked){border-color:var(--main);background:#e9f3ef}
+.pic{text-decoration:none}
+.pb h3 a{text-decoration:none;color:inherit}
+.wafloat{position:fixed;left:14px;bottom:14px;z-index:30;background:#25d366;color:#fff;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.7rem;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.3)}
 .empty{text-align:center;color:var(--muted);padding:30px 0}
 </style>
 </head>
@@ -124,6 +138,7 @@ footer a{color:var(--accent)}
   <p style="margin-top:6px">📞 <a id="tel" href="#">اتصل بنا</a> · 💬 <a id="wa" href="#">واتساب</a></p>
 </footer>
 
+<a class="wafloat" id="waf" href="#" aria-label="واتساب" target="_blank" rel="noopener">💬</a>
 <div class="ov" id="ov"></div>
 
 <aside class="drawer" id="drawer" aria-label="السلة">
@@ -158,23 +173,8 @@ footer a{color:var(--accent)}
   </form>
 </div>
 
+<script src="site.js"></script>
 <script>
-/* ====== إعدادات المتجر: بدّل هنا ====== */
-const CONFIG = {
-  whatsapp: "213000000000",     // رقمك بصيغة دولية بدون + ولا 0 في الأول
-  phone: "0000000000",
-  shipping: 600,                // سعر التوصيل بالدينار
-  freeShippingFrom: 8000,       // توصيل مجاني فوق هذا المبلغ
-  paymentLink: ""               // رابط الدفع الإلكتروني (مثلا Chargily Pay). فارغ = غير مفعّل
-};
-const PRODUCTS = [
-  {id:1,name:"زيت حبة البركة",desc:"100 مل",cat:"زيوت",price:1200,old:1500,e:"🫙"},
-  {id:2,name:"زيت الأركان",desc:"50 مل",cat:"زيوت",price:2200,e:"🌰"},
-  {id:3,name:"عسل طبيعي",desc:"500 غ",cat:"غذاء",price:2800,old:3200,e:"🍯"},
-  {id:4,name:"صابون طبيعي",desc:"قطعة",cat:"عناية",price:450,e:"🧼"},
-  {id:5,name:"كريم اليدين",desc:"75 مل",cat:"عناية",price:900,e:"🧴"},
-  {id:6,name:"شامبو طبيعي",desc:"250 مل",cat:"عناية",price:1400,e:"🌿"}
-];
 const WILAYAS="أدرار,الشلف,الأغواط,أم البواقي,باتنة,بجاية,بسكرة,بشار,البليدة,البويرة,تمنراست,تبسة,تلمسان,تيارت,تيزي وزو,الجزائر,الجلفة,جيجل,سطيف,سعيدة,سكيكدة,سيدي بلعباس,عنابة,قالمة,قسنطينة,المدية,مستغانم,المسيلة,معسكر,ورقلة,وهران,البيض,إليزي,برج بوعريريج,بومرداس,الطارف,تندوف,تيسمسيلت,الوادي,خنشلة,سوق أهراس,تيبازة,ميلة,عين الدفلى,النعامة,عين تموشنت,غرداية,غليزان,تيميمون,برج باجي مختار,أولاد جلال,بني عباس,عين صالح,عين قزام,تقرت,جانت,المغير,المنيعة".split(",");
 /* ====== الكود ====== */
 const $=id=>document.getElementById(id);
@@ -185,7 +185,7 @@ const save=()=>{try{localStorage.setItem("cart",JSON.stringify(cart))}catch(e){}
 const P=id=>PRODUCTS.find(p=>p.id===id);
 
 $("tel").href="tel:"+CONFIG.phone;$("tel").textContent=CONFIG.phone;
-$("wa").href="https://wa.me/"+CONFIG.whatsapp;
+$("wa").href="https://wa.me/"+CONFIG.whatsapp;$("waf").href="https://wa.me/"+CONFIG.whatsapp;
 
 $("wilaya").innerHTML='<option value="">اختار الولاية</option>'+WILAYAS.map((w,i)=>`<option>${i+1} - ${w}</option>`).join("");
 
@@ -199,13 +199,13 @@ function renderGrid(){
   $("grid").innerHTML="";
   PRODUCTS.filter(p=>cat==="الكل"||p.cat===cat).forEach(p=>{
     const d=document.createElement("div");d.className="p";
-    d.innerHTML=`<div class="pic">${p.e}</div><div class="pb"><h3></h3><small></small><div class="price">${fmt(p.price)}${p.old?`<span class="old">${fmt(p.old)}</span>`:""}</div><button class="add">أضف للسلة</button></div>`;
-    d.querySelector("h3").textContent=p.name;d.querySelector("small").textContent=p.desc;
+    d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${fmt(p.price)}${p.old?`<span class="old">${fmt(p.old)}</span>`:""}</div><button class="add">أضف للسلة</button></div>`;
+    {const a=document.createElement("a");a.href="p/"+p.slug+".html";a.textContent=p.name;d.querySelector("h3").appendChild(a)}d.querySelector("small").textContent=p.desc;
     d.querySelector(".add").onclick=()=>{add(p.id);openCart()};
     $("grid").appendChild(d);
   });
 }
-function add(id){const i=cart.find(x=>x.id===id);i?i.q++:cart.push({id,q:1});update()}
+function add(id){const i=cart.find(x=>x.id===id);i?i.q++:cart.push({id,q:1});update();track("AddToCart",{value:P(id).price,currency:"DZD",content_ids:[String(id)],content_type:"product"})}
 function change(id,d){const i=cart.find(x=>x.id===id);if(!i)return;i.q+=d;if(i.q<=0)cart=cart.filter(x=>x.id!==id);update()}
 function totals(){const sub=cart.reduce((s,i)=>s+P(i.id).price*i.q,0);const ship=!sub?0:(sub>=CONFIG.freeShippingFrom?0:CONFIG.shipping);return{sub,ship,total:sub+ship}}
 function update(){
@@ -237,10 +237,11 @@ $("form").onsubmit=e=>{
   }else{
     window.open("https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg),"_blank");
   }
+  track("Purchase",{value:t.total,currency:"DZD"});
   cart=[];update();closeAll();$("form").reset();
 };
 
-renderFilters();renderGrid();update();
+renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
 </script>
 </body>
 </html>
