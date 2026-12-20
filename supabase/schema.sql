@@ -117,6 +117,12 @@ create policy "admin blocked" on public.blocked_phones
 -- private_settings: بلا سياسات = ما حد يقراها من الـ API
 revoke all on public.private_settings from anon, authenticated;
 
+-- صلاحيات الجداول (بعض مشاريع Supabase الجديدة ما تعطيها تلقائيا). RLS هي التي تحدد من يشوف ماذا.
+grant usage on schema public to anon, authenticated;
+grant select on public.products, public.settings, public.shipping_rates to anon;
+grant select, insert, update, delete on public.products, public.settings, public.orders, public.shipping_rates, public.blocked_phones to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
 -- ---------- إنشاء طلب (الأسعار والتوصيل والمخزون تتحسب هنا، مش من المتصفح) ----------
 drop function if exists public.create_order(text,text,text,text,text,jsonb);
 create or replace function public.create_order(
