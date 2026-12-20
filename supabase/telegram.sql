@@ -1,16 +1,11 @@
 -- ============================================================
 -- اختياري: إشعار تلغرام عند كل طلب جديد
--- 1) افتح @BotFather في تلغرام ← /newbot ← خذ التوكن
--- 2) ابعث رسالة للبوت، ثم افتح:
---    https://api.telegram.org/bot<التوكن>/getUpdates  وخذ chat.id
--- 3) بدّل القيمتين تحت، والصق الملف في SQL Editor ← Run
+-- 1) الصق هذا الملف في SQL Editor ← Run (مرة وحدة)
+-- 2) من لوحة التحكم ← تبويب الإعدادات ← إشعارات تلغرام: حط التوكن و chat id
+--    (التوكن من @BotFather بعد /newbot، و chat id من
+--     https://api.telegram.org/bot<التوكن>/getUpdates بعد ما تبعث رسالة للبوت)
 -- ============================================================
 create extension if not exists pg_net;
-
-insert into public.private_settings(key, value) values
-  ('telegram_token', 'PASTE_TOKEN_HERE'),
-  ('telegram_chat_id', 'PASTE_CHAT_ID_HERE')
-on conflict (key) do update set value = excluded.value;
 
 create or replace function public.notify_order() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -18,7 +13,7 @@ declare tok text; chat text; txt text;
 begin
   select value into tok from public.private_settings where key = 'telegram_token';
   select value into chat from public.private_settings where key = 'telegram_chat_id';
-  if tok is null or chat is null or tok like 'PASTE%' or chat like 'PASTE%' then
+  if coalesce(tok,'') = '' or coalesce(chat,'') = '' then
     return new;
   end if;
   txt := format(E'🛒 طلب جديد #%s\nالاسم: %s\nالهاتف: %s\nالولاية: %s\nالمجموع: %s دج\nالدفع: %s',

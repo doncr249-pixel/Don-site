@@ -131,6 +131,23 @@ end $$;
 revoke all on function public.create_order(text,text,text,text,text,jsonb) from public;
 grant execute on function public.create_order(text,text,text,text,text,jsonb) to anon, authenticated;
 
+-- ---------- حفظ الأسرار من لوحة التحكم (للمدير فقط، كتابة فقط) ----------
+create or replace function public.admin_set_private(p_key text, p_value text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(auth.role(), '') <> 'authenticated' then
+    raise exception 'غير مسموح';
+  end if;
+  if p_key not in ('telegram_token', 'telegram_chat_id') then
+    raise exception 'مفتاح غير مسموح';
+  end if;
+  insert into public.private_settings(key, value) values (p_key, p_value)
+  on conflict (key) do update set value = excluded.value;
+end $$;
+
+revoke all on function public.admin_set_private(text, text) from public, anon;
+grant execute on function public.admin_set_private(text, text) to authenticated;
+
 -- ---------- بيانات البداية ----------
 insert into public.settings(key, value) values
   ('shipping_fee','600'), ('free_shipping_from','8000')

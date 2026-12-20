@@ -36,6 +36,7 @@ a{color:#1f6f5c}
 <body>
 <header><b>🌿 لوحة التحكم</b><button class="b g" id="out" style="display:none">خروج</button></header>
 <main id="app"></main>
+<script>window.NO_TRACK=1</script>
 <script src="site.js"></script>
 <script>
 const app=document.getElementById("app");
@@ -79,9 +80,10 @@ function showApp(){
   app.replaceChildren();
   const tabs=h("div",{class:"tabs"},
     h("button",{class:tab==="orders"?"on":"",onclick:()=>{tab="orders";showApp()}},"الطلبات"),
-    h("button",{class:tab==="products"?"on":"",onclick:()=>{tab="products";showApp()}},"المنتجات"));
+    h("button",{class:tab==="products"?"on":"",onclick:()=>{tab="products";showApp()}},"المنتجات"),
+    h("button",{class:tab==="settings"?"on":"",onclick:()=>{tab="settings";showApp()}},"الإعدادات"));
   app.append(tabs);
-  (tab==="orders"?loadOrders:loadProducts)().catch(e=>msg(e.message,true));
+  (tab==="orders"?loadOrders:tab==="products"?loadProducts:loadSettings)().catch(e=>msg(e.message,true));
 }
 
 async function loadOrders(){
@@ -116,12 +118,13 @@ async function loadProducts(){
   const box=h("div",{class:"card"},h("b",{},"المنتجات"));
   const field=(lab,el)=>h("div",{},h("label",{},lab),el);
   function editor(p){
-    const f={name:h("input",{value:p.name||""}),descr:h("input",{value:p.descr||""}),cat:h("input",{value:p.cat||""}),price:h("input",{type:"number",min:"0",value:p.price??""}),old_price:h("input",{type:"number",min:"0",value:p.old_price??""}),emoji:h("input",{value:p.emoji||"🛍️"}),slug:h("input",{value:p.slug||"",dir:"ltr"})};
+    const f={image_url:h("input",{value:p.image_url||"",dir:"ltr",placeholder:"https://..."}),name:h("input",{value:p.name||""}),descr:h("input",{value:p.descr||""}),cat:h("input",{value:p.cat||""}),price:h("input",{type:"number",min:"0",value:p.price??""}),old_price:h("input",{type:"number",min:"0",value:p.old_price??""}),emoji:h("input",{value:p.emoji||"🛍️"}),slug:h("input",{value:p.slug||"",dir:"ltr"})};
     const act=h("input",{type:"checkbox"});act.checked=p.active!==false;
     const stk=h("input",{type:"checkbox"});stk.checked=p.in_stock!==false;
     const save=h("button",{class:"b",onclick:async()=>{
-      const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),active:act.checked,in_stock:stk.checked};
+      const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),image_url:f.image_url.value.trim()||null,active:act.checked,in_stock:stk.checked};
       if(!body.name||!body.slug||isNaN(body.price)){return msg("الاسم والرابط (slug) والسعر ضروريين",true)}
+      if(body.image_url&&!/^https:\/\//.test(body.image_url)){return msg("رابط الصورة لازم يبدا بـ https://",true)}
       try{
         if(p.id)await api("products?id=eq."+p.id,{method:"PATCH",body:JSON.stringify(body)});
         else await api("products",{method:"POST",body:JSON.stringify(body)});
@@ -130,12 +133,48 @@ async function loadProducts(){
     }},p.id?"حفظ":"إضافة");
     const del=p.id?h("button",{class:"b r",onclick:async()=>{if(!confirm("حذف "+p.name+"؟ الأحسن تخفيه بدل الحذف."))return;try{await api("products?id=eq."+p.id,{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"حذف"):"";
     return h("div",{class:"o"},
-      h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug)),
+      h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug),field("رابط الصورة",f.image_url)),
       h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del));
   }
   list.forEach(p=>box.append(editor(p)));
   const add=h("div",{class:"card"},h("b",{},"منتج جديد"),editor({}));
   app.append(box,add,h("div",{class:"muted"},"صفحات المنتجات الثابتة (للقوقل) تتحدث عندما نعاود توليدها. المنتجات الجديدة تبان في المتجر مباشرة."));
+}
+
+const SET_FIELDS=[
+  ["whatsapp","رقم واتساب (بصيغة دولية بلا + مثل 213550123456)","tel",v=>/^[0-9]{10,15}$/.test(v)],
+  ["phone","رقم الهاتف للعرض","tel",v=>/^[0-9+ ]{8,20}$/.test(v)],
+  ["payment_link","رابط الدفع الإلكتروني (Chargily أو غيره)","url",v=>/^https:\/\//.test(v)],
+  ["shipping_fee","سعر التوصيل (دج)","number",v=>/^[0-9]{1,6}$/.test(v)],
+  ["free_shipping_from","توصيل مجاني فوق (دج)","number",v=>/^[0-9]{1,7}$/.test(v)],
+  ["ga_id","معرّف Google Analytics (G-XXXXXXXXXX)","text",v=>/^G-[A-Z0-9]+$/.test(v)],
+  ["pixel_id","معرّف Meta Pixel (أرقام)","text",v=>/^[0-9]{5,20}$/.test(v)],
+  ["instagram","رابط انستغرام","url",v=>/^https:\/\//.test(v)],
+  ["facebook","رابط فيسبوك","url",v=>/^https:\/\//.test(v)],
+  ["tiktok","رابط تيك توك","url",v=>/^https:\/\//.test(v)]
+];
+async function loadSettings(){
+  const rows=await api("settings?select=key,value");
+  const cur={};rows.forEach(r=>{cur[r.key]=r.value});
+  const inputs={};
+  const box=h("div",{class:"card"},h("b",{},"إعدادات المتجر"),h("div",{class:"muted",style:"margin-bottom:8px"},"هذه القيم عامة وتظهر في المتجر. لا تحط هنا أي أسرار."));
+  SET_FIELDS.forEach(([k,lab,type])=>{const i=h("input",{type:type==="number"?"number":"text",value:cur[k]||"",dir:"ltr"});inputs[k]=i;box.append(h("div",{style:"margin-bottom:8px"},h("label",{class:"muted"},lab),i))});
+  box.append(h("button",{class:"b",onclick:async()=>{
+    const out=[];
+    for(const [k,lab,,ok] of SET_FIELDS){const v=inputs[k].value.trim();if(v&&!ok(v))return msg("قيمة غير صالحة: "+lab,true);out.push({key:k,value:v})}
+    try{await api("settings?on_conflict=key",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(out)});msg("تم حفظ الإعدادات")}catch(e){msg(e.message,true)}
+  }},"حفظ الإعدادات"));
+  const tok=h("input",{type:"password",placeholder:"توكن البوت (يبقى مخفي)",dir:"ltr",autocomplete:"off"});
+  const chat=h("input",{type:"text",placeholder:"Chat ID",dir:"ltr",autocomplete:"off"});
+  const tg=h("div",{class:"card"},h("b",{},"إشعارات تلغرام"),h("div",{class:"muted",style:"margin-bottom:8px"},"يتخزنون في مكان سري ولا يمكن قراءتهم من الموقع. لازم تكون شغّلت ملف telegram.sql مرة وحدة."),tok,h("div",{style:"height:6px"}),chat,
+    h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{
+      try{
+        if(tok.value.trim())await api("rpc/admin_set_private",{method:"POST",body:JSON.stringify({p_key:"telegram_token",p_value:tok.value.trim()})});
+        if(chat.value.trim())await api("rpc/admin_set_private",{method:"POST",body:JSON.stringify({p_key:"telegram_chat_id",p_value:chat.value.trim()})});
+        tok.value="";chat.value="";msg("تم الحفظ");
+      }catch(e){msg(e.message,true)}
+    }},"حفظ"));
+  app.append(box,tg);
 }
 
 if(token&&SB.on())showApp();else showLogin();

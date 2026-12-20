@@ -54,7 +54,7 @@ function cnt(){try{const c=JSON.parse(localStorage.getItem("cart")||"[]");docume
 document.getElementById("add").onclick=()=>{let c=[];try{c=JSON.parse(localStorage.getItem("cart")||"[]")}catch(e){}
 const i=c.find(x=>x.id===PID);i?i.q++:c.push({id:PID,q:1});try{localStorage.setItem("cart",JSON.stringify(c))}catch(e){}
 const p=PRODUCTS.find(x=>x.id===PID);track("AddToCart",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product"});location.href="../#cart"};
-const p=PRODUCTS.find(x=>x.id===PID);
-document.getElementById("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent("السلام عليكم، حاب نطلب: "+p.name+" ("+p.desc+")");
+function setWa(){const p=PRODUCTS.find(x=>x.id===PID);if(!p)return;document.getElementById("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent("السلام عليكم، حاب نطلب: "+p.name+" ("+p.desc+")")}
+setWa();loadRemote().then(setWa);
 cnt();
 </script></body></html>

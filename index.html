@@ -146,6 +146,7 @@ footer a{color:var(--accent)}
 </main>
 <footer>
   <p>© 2026 متجر الطبيعة · كل الحقوق محفوظة</p>
+  <p id="socials" style="margin-top:6px"></p>
   <p style="margin-top:6px">📞 <a id="tel" href="#">اتصل بنا</a> · 💬 <a id="wa" href="#">واتساب</a></p>
 </footer>
 
@@ -195,8 +196,14 @@ try{cart=JSON.parse(localStorage.getItem("cart")||"[]").filter(i=>PRODUCTS.some(
 const save=()=>{try{localStorage.setItem("cart",JSON.stringify(cart))}catch(e){}};
 const P=id=>PRODUCTS.find(p=>p.id===id);
 
-$("tel").href="tel:"+CONFIG.phone;$("tel").textContent=CONFIG.phone;
-$("wa").href="https://wa.me/"+CONFIG.whatsapp;$("waf").href="https://wa.me/"+CONFIG.whatsapp;
+function applyContact(){
+  $("tel").href="tel:"+CONFIG.phone;$("tel").textContent=CONFIG.phone;
+  $("wa").href="https://wa.me/"+CONFIG.whatsapp;$("waf").href="https://wa.me/"+CONFIG.whatsapp;
+  const so=$("socials");so.replaceChildren();
+  [["instagram","انستغرام"],["facebook","فيسبوك"],["tiktok","تيك توك"]].forEach(([k,n])=>{if(CONFIG.social[k]){const a=document.createElement("a");a.href=CONFIG.social[k];a.textContent=n;a.target="_blank";a.rel="noopener";so.append(a," · ")}});
+  if(so.lastChild)so.removeChild(so.lastChild);
+}
+applyContact();
 
 $("wilaya").innerHTML='<option value="">اختار الولاية</option>'+WILAYAS.map((w,i)=>`<option>${i+1} - ${w}</option>`).join("");
 
@@ -211,7 +218,8 @@ function renderGrid(){
   PRODUCTS.filter(p=>cat==="الكل"||p.cat===cat).forEach(p=>{
     const d=document.createElement("div");d.className="p";
     d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${fmt(p.price)}${p.old?`<span class="old">${fmt(p.old)}</span>`:""}</div><button class="add">أضف للسلة</button></div>`;
-    {const a=document.createElement("a");a.href="p/"+p.slug+".html";a.textContent=p.name;d.querySelector("h3").appendChild(a)}d.querySelector("small").textContent=p.desc;
+    {const a=document.createElement("a");a.href="p/"+p.slug+".html";a.textContent=p.name;d.querySelector("h3").appendChild(a)}
+    if(p.img){const im=document.createElement("img");im.src=p.img;im.alt=p.name;im.loading="lazy";im.style.cssText="width:100%;height:100%;object-fit:cover";const pc=d.querySelector(".pic");pc.textContent="";pc.style.padding="0";pc.style.overflow="hidden";pc.append(im)}d.querySelector("small").textContent=p.desc;
     const ab=d.querySelector(".add");if(p.inStock===false){ab.disabled=true;ab.textContent="نفذت الكمية";ab.style.opacity=".5"}else{ab.onclick=()=>{add(p.id);openCart()}}
     $("grid").appendChild(d);
   });
@@ -271,7 +279,7 @@ $("form").onsubmit=async e=>{
 };
 
 renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
-loadRemote().then(ok=>{if(!ok)return;cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));renderFilters();renderGrid();update()});
+loadRemote().then(ok=>{applyContact();if(!ok)return;cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));renderFilters();renderGrid();update()});
 </script>
 </body>
 </html>

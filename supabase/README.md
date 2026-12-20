@@ -7,4 +7,6 @@
 5. من **Project Settings ← API** انسخ **Project URL** و **anon public key** وحطهم في `site.js`:
    `supabaseUrl` و `supabaseKey`. المفتاح anon معد ليكون عام، لا تحط أبدا مفتاح `service_role`.
 6. لوحة التحكم: `/admin.html`.
-7. إشعار تلغرام (اختياري): عدّل `telegram.sql` والصقو في SQL Editor.
+7. إشعار تلغرام (اختياري): الصق `telegram.sql` في SQL Editor مرة وحدة، ثم حط التوكن و Chat ID من لوحة التحكم ← الإعدادات.
+
+بعد التفعيل، المدير يتحكم من `/admin.html` في: واتساب، الهاتف، رابط الدفع، التوصيل، Google Analytics، Meta Pixel، روابط التواصل، التلغرام، وصور المنتجات. الشيء الوحيد في الكود هو `supabaseUrl` و `supabaseKey` (مرة وحدة).
