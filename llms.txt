@@ -13,3 +13,9 @@
 ## الصفحات
 - [الصفحة الرئيسية](https://doncr249-pixel.github.io/Don-site/): كل المنتجات، طريقة الطلب، أسئلة شائعة
 - [خريطة الموقع](https://doncr249-pixel.github.io/Don-site/sitemap.xml)
+
+## أدلة الشراء
+- [كيف تختار العسل الطبيعي: 6 نقاط قبل الشراء](https://doncr249-pixel.github.io/Don-site/guide/honey.html): نصائح عملية لقراءة ملصق العسل، وفهم التبلور، وتخزينه بشكل صحيح.
+- [زيت الأركان: الفرق بين الغذائي والتجميلي وكيف تقرأ الملصق](https://doncr249-pixel.github.io/Don-site/guide/argan-oil.html): شرح الفرق بين نوعي زيت الأركان ونقاط التحقق من الملصق قبل الشراء.
+- [كيف تشتري زيت حبة البركة وتخزنه](https://doncr249-pixel.github.io/Don-site/guide/black-seed-oil.html): نقاط للتحقق من الملصق والعبوة وطريقة حفظ زيت حبة البركة.
+- [كيف تطلب من متجر إلكتروني في الجزائر بأمان](https://doncr249-pixel.github.io/Don-site/guide/buy-online-algeria.html): قائمة تحقق بسيطة قبل أن تطلب من أي متجر إلكتروني.
