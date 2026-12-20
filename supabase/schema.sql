@@ -245,6 +245,7 @@ begin
   end loop;
   return new;
 end $$;
+revoke all on function public.orders_restock() from public, anon, authenticated;
 drop trigger if exists trg_orders_restock on public.orders;
 create trigger trg_orders_restock after update of status on public.orders
   for each row execute function public.orders_restock();
