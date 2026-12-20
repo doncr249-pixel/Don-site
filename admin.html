@@ -36,7 +36,8 @@ a{color:#1f6f5c}
 <body>
 <header><b>🌿 لوحة التحكم</b><button class="b g" id="out" style="display:none">خروج</button></header>
 <main id="app"></main>
-<script>window.NO_TRACK=1</script>
+<script>window.NO_TRACK=1;window.IS_ADMIN=1</script>
+<script src="config.js"></script>
 <script src="site.js"></script>
 <script>
 const app=document.getElementById("app");
@@ -67,13 +68,65 @@ async function uploadImage(file){
   if(!r.ok){const j=await r.json().catch(()=>null);throw new Error((j&&(j.message||j.error))||("فشل الرفع HTTP "+r.status))}
   return CONFIG.supabaseUrl+"/storage/v1/object/public/product-images/"+path;
 }
+
+function keyRole(k){try{const p=k.split(".")[1];return JSON.parse(atob(p.replace(/-/g,"+").replace(/_/g,"/"))).role}catch(e){return null}}
+function validConn(url,key){
+  if(!/^https:\/\/[^\s\/]+$/.test(url))return "الرابط لازم يبدا بـ https:// وبلا / في الأخير";
+  if(/^sb_secret_/.test(key))return "هذا مفتاح سري! حط المفتاح العام فقط (anon أو publishable)";
+  if(key.startsWith("eyJ")){const r=keyRole(key);if(r==="service_role")return "هذا مفتاح service_role الخطير. حط مفتاح anon العام فقط";if(r!=="anon")return "مفتاح غير مفهوم"}
+  else if(!/^sb_publishable_/.test(key))return "صيغة المفتاح غير معروفة";
+  return "";
+}
+const snippet=(u,k)=>'window.SUPABASE_CONFIG = {\n  url: "'+u+'",\n  key: "'+k+'"\n};\n';
+function ghEditUrl(){
+  const m=location.hostname.match(/^([a-z0-9-]+)\.github\.io$/i);if(!m)return "";
+  const seg=location.pathname.split("/")[1]||"";
+  const repo=(!seg||seg.endsWith(".html"))?location.hostname:seg;
+  return "https://github.com/"+m[1]+"/"+repo+"/edit/main/config.js";
+}
+function showSetup(){
+  document.getElementById("out").style.display="none";
+  app.replaceChildren();
+  const url=h("input",{dir:"ltr",placeholder:"https://xxxx.supabase.co",value:CONFIG.supabaseUrl||""});
+  const key=h("input",{dir:"ltr",placeholder:"المفتاح العام: anon أو publishable",value:CONFIG.supabaseKey||""});
+  const out=h("div");
+  const go=async()=>{
+    const u=url.value.trim().replace(/\/+$/,""),k=key.value.trim();
+    const bad=validConn(u,k);if(bad)return msg(bad,true);
+    try{
+      const r=await fetch(u+"/rest/v1/settings?select=key&limit=1",{headers:{apikey:k,Authorization:"Bearer "+k}});
+      if(!r.ok)throw new Error("HTTP "+r.status);
+    }catch(e){return msg("تعذر الاتصال. تأكد من الرابط والمفتاح، ومن أنك شغّلت schema.sql. ("+e.message+")",true)}
+    try{localStorage.setItem("sb_url",u);localStorage.setItem("sb_key",k)}catch(e){}
+    CONFIG.supabaseUrl=u;CONFIG.supabaseKey=k;
+    const ta=h("textarea",{readonly:"",rows:"5",dir:"ltr",style:"width:100%;font-family:monospace;padding:8px;border:1px solid #ccc;border-radius:6px"});ta.value=snippet(u,k);
+    const gh=ghEditUrl();
+    out.replaceChildren(h("div",{class:"msg"},"الاتصال يخدم ✅. دروك لازم المتجر (للزوار) يعرف نفس الربط: انسخ هذا النص وحطو في ملف config.js في GitHub."),ta,
+      h("div",{class:"row",style:"margin-top:8px"},
+        h("button",{class:"b g",onclick:async()=>{try{await navigator.clipboard.writeText(ta.value);msg("تم النسخ")}catch(e){ta.select();msg("حدد النص وانسخو بيدك")}}},"نسخ"),
+        gh?h("a",{class:"b",href:gh,target:"_blank",rel:"noopener",style:"text-decoration:none"},"افتح config.js في GitHub"):h("span",{class:"muted"},"عدّل ملف config.js في موقعك بنفس النص"),
+        h("button",{class:"b",onclick:showLogin},"متابعة لتسجيل الدخول")));
+  };
+  app.append(h("div",{class:"card"},h("h3",{},"ربط قاعدة البيانات (Supabase)"),
+    h("p",{class:"muted"},"من Supabase ← Project Settings ← API: انسخ Project URL ومفتاح anon العام. لا تستعمل أبدا service_role."),
+    h("label",{class:"muted"},"Project URL"),url,h("div",{style:"height:6px"}),h("label",{class:"muted"},"المفتاح العام"),key,
+    h("button",{class:"b",style:"margin-top:10px",onclick:go},"اختبار وحفظ"),out));
+}
+async function checkPublished(){
+  try{
+    const t=await (await fetch("config.js?"+Date.now(),{cache:"no-store"})).text();
+    if(!t.includes(CONFIG.supabaseUrl)){
+      app.prepend(h("div",{class:"msg err"},"تنبيه: المتجر (للزوار) غير مربوط بنفس قاعدة البيانات. حدّث ملف config.js. ",h("button",{class:"b",onclick:showSetup},"التعليمات")));
+    }
+  }catch(e){}
+}
 function logout(){token="";try{sessionStorage.removeItem("tk")}catch(e){}showLogin()}
 document.getElementById("out").onclick=logout;
 
 function showLogin(){
   document.getElementById("out").style.display="none";
   app.replaceChildren();
-  if(!SB.on()){app.append(h("div",{class:"card"},"أضف supabaseUrl و supabaseKey في ملف site.js أولا."));return}
+  if(!SB.on()){showSetup();return}
   const em=h("input",{type:"email",placeholder:"الإيميل",autocomplete:"username"});
   const pw=h("input",{type:"password",placeholder:"كلمة السر",autocomplete:"current-password"});
   const go=async()=>{
@@ -86,7 +139,7 @@ function showLogin(){
     }catch(e){msg(e.message,true)}
   };
   pw.onkeydown=e=>{if(e.key==="Enter")go()};
-  app.append(h("div",{class:"card login"},h("h3",{},"دخول المدير"),em,pw,h("button",{class:"b",style:"width:100%;margin-top:8px",onclick:go},"دخول")));
+  app.append(h("div",{class:"card login"},h("h3",{},"دخول المدير"),em,pw,h("button",{class:"b",style:"width:100%;margin-top:8px",onclick:go},"دخول"),h("p",{style:"margin-top:10px;text-align:center"},h("a",{href:"#",onclick:e=>{e.preventDefault();showSetup()}},"تغيير ربط Supabase"))));
 }
 
 const STAT={new:"جديد",confirmed:"مؤكد",shipped:"في الطريق",delivered:"تم التسليم",cancelled:"ملغى",returned:"مرتجع"};
@@ -99,6 +152,7 @@ function showApp(){
     h("button",{class:tab==="products"?"on":"",onclick:()=>{tab="products";showApp()}},"المنتجات"),
     h("button",{class:tab==="settings"?"on":"",onclick:()=>{tab="settings";showApp()}},"الإعدادات"));
   app.append(tabs);
+  checkPublished();
   (tab==="orders"?loadOrders:tab==="products"?loadProducts:loadSettings)().catch(e=>msg(e.message,true));
 }
 
@@ -196,7 +250,8 @@ async function loadSettings(){
         tok.value="";chat.value="";msg("تم الحفظ");
       }catch(e){msg(e.message,true)}
     }},"حفظ"));
-  app.append(box,tg);
+  const conn=h("div",{class:"card"},h("b",{},"ربط Supabase"),h("div",{class:"muted",dir:"ltr",style:"margin:6px 0"},CONFIG.supabaseUrl),h("button",{class:"b g",onclick:showSetup},"تغيير الربط"));
+  app.append(box,tg,conn);
 }
 
 if(token&&SB.on())showApp();else showLogin();

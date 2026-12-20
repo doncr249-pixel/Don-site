@@ -7,11 +7,13 @@ const CONFIG = {
   paymentLink: "",              // رابط الدفع الإلكتروني (مثلا Chargily Pay). فارغ = غير مفعّل
   gaId: "",                     // معرّف Google Analytics مثل G-XXXXXXXXXX (فارغ = غير مفعّل)
   pixelId: "",                  // معرّف Meta Pixel (فارغ = غير مفعّل)
-  supabaseUrl: "",              // رابط مشروع Supabase مثل https://xxxx.supabase.co (فارغ = بلا قاعدة بيانات)
-  supabaseKey: "",              // مفتاح anon (public) من Supabase ← Project Settings ← API
+  supabaseUrl: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.url)||"",   // يجي من config.js (تعبّيه من /admin.html)
+  supabaseKey: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.key)||"",   // المفتاح العام فقط
   brand: "",                    // اسم المتجر: يتبدل من لوحة التحكم
   social: {}                    // روابط التواصل: تتعبى من لوحة التحكم
 };
+/* لوحة التحكم فقط: إذا config.js فارغ نستعمل الربط المحفوظ في متصفح المدير */
+if(window.IS_ADMIN&&!CONFIG.supabaseUrl){try{CONFIG.supabaseUrl=localStorage.getItem("sb_url")||"";CONFIG.supabaseKey=localStorage.getItem("sb_key")||""}catch(e){}}
 let PRODUCTS = [
   {id:1,slug:"habba-baraka",name:"زيت حبة البركة",desc:"100 مل",cat:"زيوت",price:1200,old:1500,e:"🫙"},
   {id:2,slug:"argan",name:"زيت الأركان",desc:"50 مل",cat:"زيوت",price:2200,e:"🌰"},

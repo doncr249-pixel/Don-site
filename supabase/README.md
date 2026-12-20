@@ -4,12 +4,11 @@
 2. من **SQL Editor** الصق محتوى `schema.sql` كله واضغط **Run**.
 3. من **Authentication ← Users ← Add user** دير حساب المدير (إيميل وكلمة سر قوية).
 4. من **Authentication ← Sign In / Providers** عطّل **Allow new users to sign up** (مهم للأمان).
-5. من **Project Settings ← API** انسخ **Project URL** و **anon public key** وحطهم في `site.js`:
-   `supabaseUrl` و `supabaseKey`. المفتاح anon معد ليكون عام، لا تحط أبدا مفتاح `service_role`.
+5. افتح `/admin.html`: تظهرلك شاشة الربط. حط **Project URL** ومفتاح **anon / publishable** العام (من Project Settings ← API) واضغط "اختبار وحفظ". بعدها انسخ النص لي يعطيك وحطو في ملف `config.js` في GitHub (فيه زر يفتح الملف مباشرة). لا تستعمل أبدا service_role أو secret، واللوحة ترفضهم.
 6. لوحة التحكم: `/admin.html`.
 7. إشعار تلغرام (اختياري): الصق `telegram.sql` في SQL Editor مرة وحدة، ثم حط التوكن و Chat ID من لوحة التحكم ← الإعدادات.
 
-بعد التفعيل، المدير يتحكم من `/admin.html` في: واتساب، الهاتف، رابط الدفع، التوصيل، Google Analytics، Meta Pixel، روابط التواصل، التلغرام، وصور المنتجات. الشيء الوحيد في الكود هو `supabaseUrl` و `supabaseKey` (مرة وحدة).
+بعد التفعيل، المدير يتحكم من `/admin.html` في: واتساب، الهاتف، رابط الدفع، التوصيل، Google Analytics، Meta Pixel، روابط التواصل، التلغرام، وصور المنتجات. الشيء الوحيد خارج اللوحة هو ملف `config.js` (الرابط والمفتاح العام، مرة وحدة).
 
 ## رفع صور المنتجات
 `schema.sql` ينشئ مجلد الصور `product-images` تلقائيا. من لوحة التحكم ← المنتجات ← "رفع صورة" (تتضغط تلقائيا قبل الرفع)، ثم احفظ.
