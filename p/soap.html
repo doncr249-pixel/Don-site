@@ -55,6 +55,10 @@ document.getElementById("add").onclick=()=>{let c=[];try{c=JSON.parse(localStora
 const i=c.find(x=>x.id===PID);i?i.q++:c.push({id:PID,q:1});try{localStorage.setItem("cart",JSON.stringify(c))}catch(e){}
 const p=PRODUCTS.find(x=>x.id===PID);track("AddToCart",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product"});location.href="../#cart"};
 function setWa(){const p=PRODUCTS.find(x=>x.id===PID);if(!p)return;document.getElementById("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent("السلام عليكم، حاب نطلب: "+p.name+" ("+p.desc+")")}
-setWa();loadRemote().then(setWa);
+function sync(){const p=PRODUCTS.find(x=>x.id===PID);if(!p)return;
+const pr=document.querySelector(".price");if(pr){pr.textContent=Number(p.price).toLocaleString("fr-DZ")+" دج";if(p.old){const o=document.createElement("span");o.className="old";o.textContent=Number(p.old).toLocaleString("fr-DZ")+" دج";pr.append(o)}}
+if(p.img){const d=document.querySelector(".pic");const im=document.createElement("img");im.src=p.img;im.alt=p.name;im.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:12px";d.textContent="";d.append(im)}
+if(p.inStock===false){const b=document.getElementById("add");b.disabled=true;b.textContent="نفذت الكمية";b.style.opacity=".5"}}
+setWa();loadRemote().then(()=>{setWa();sync()});
 cnt();
 </script></body></html>

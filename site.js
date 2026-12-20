@@ -9,6 +9,7 @@ const CONFIG = {
   pixelId: "",                  // معرّف Meta Pixel (فارغ = غير مفعّل)
   supabaseUrl: "",              // رابط مشروع Supabase مثل https://xxxx.supabase.co (فارغ = بلا قاعدة بيانات)
   supabaseKey: "",              // مفتاح anon (public) من Supabase ← Project Settings ← API
+  brand: "",                    // اسم المتجر: يتبدل من لوحة التحكم
   social: {}                    // روابط التواصل: تتعبى من لوحة التحكم
 };
 let PRODUCTS = [
@@ -61,6 +62,7 @@ const SB = {
 function applySettings(rows){
   const m={};(rows||[]).forEach(x=>{m[x.key]=x.value});
   const num=v=>{const n=Number(v);return isFinite(n)&&String(v).trim()!==""?n:null};
+  if(m.store_name&&m.store_name.length>=2&&m.store_name.length<=40&&!/[<>]/.test(m.store_name))CONFIG.brand=m.store_name;
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
   if(m.payment_link&&/^https:\/\//.test(m.payment_link))CONFIG.paymentLink=m.payment_link;
@@ -84,4 +86,12 @@ async function _load(){
   }catch(e){return false}
   finally{initTracking()}
 }
-loadRemote();
+/* اسم المتجر: نبدّلو في النصوص الظاهرة (الزواحف لي ما تشغّلش JS تشوف الاسم الثابت: tools/rebrand.py) */
+const DEFAULT_BRAND="متجر الطبيعة";
+function applyBrand(){
+  const b=CONFIG.brand;if(!b||b===DEFAULT_BRAND||window.NO_TRACK||!document.body)return;
+  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
+  while((n=w.nextNode())){const t=n.parentNode.nodeName;if(t==="SCRIPT"||t==="STYLE")continue;if(n.nodeValue.includes(DEFAULT_BRAND))n.nodeValue=n.nodeValue.split(DEFAULT_BRAND).join(b)}
+  document.title=document.title.split(DEFAULT_BRAND).join(b);
+}
+loadRemote().then(()=>{if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",applyBrand);else applyBrand()});

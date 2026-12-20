@@ -148,6 +148,23 @@ end $$;
 revoke all on function public.admin_set_private(text, text) from public, anon;
 grant execute on function public.admin_set_private(text, text) to authenticated;
 
+-- ---------- صور المنتجات (Storage) ----------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('product-images', 'product-images', true, 2097152, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set public = true, file_size_limit = 2097152,
+  allowed_mime_types = array['image/jpeg','image/png','image/webp'];
+
+drop policy if exists "admin upload product images" on storage.objects;
+create policy "admin upload product images" on storage.objects
+  for insert to authenticated with check (bucket_id = 'product-images');
+drop policy if exists "admin update product images" on storage.objects;
+create policy "admin update product images" on storage.objects
+  for update to authenticated using (bucket_id = 'product-images');
+drop policy if exists "admin delete product images" on storage.objects;
+create policy "admin delete product images" on storage.objects
+  for delete to authenticated using (bucket_id = 'product-images');
+-- القراءة: الـ bucket عام، فالصور تتحمل بالرابط المباشر بدون سياسة
+
 -- ---------- بيانات البداية ----------
 insert into public.settings(key, value) values
   ('shipping_fee','600'), ('free_shipping_from','8000')
