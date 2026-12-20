@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة التحكم</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Tahoma,Arial,sans-serif;background:#f3f5f4;color:#222;line-height:1.6}
+header{background:#164f41;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:1000px;margin:0 auto;padding:14px}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit;font-size:.95rem;padding:7px;border:1px solid #ccc;border-radius:6px;width:100%}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+.login{max-width:340px;margin:60px auto}
+.login input{margin:6px 0}
+.b{background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:9px 16px}
+.b.g{background:#777}.b.r{background:#b33}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs button{flex:1;padding:10px;border:0;border-radius:8px;background:#dfe7e4}
+.tabs button.on{background:#1f6f5c;color:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.stats div{background:#fff;border-radius:10px;padding:10px;text-align:center;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+.stats b{display:block;font-size:1.3rem;color:#1f6f5c}
+.o{border-bottom:1px solid #eee;padding:10px 0}
+.o:last-child{border:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:#777;font-size:.85rem}
+.pg{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;align-items:end}
+.pg label{font-size:.75rem;color:#666;display:block}
+.msg{padding:8px;border-radius:8px;margin-bottom:10px;background:#e9f3ef}
+.err{background:#fde8e8;color:#a22}
+a{color:#1f6f5c}
+</style>
+</head>
+<body>
+<header><b>🌿 لوحة التحكم</b><button class="b g" id="out" style="display:none">خروج</button></header>
+<main id="app"></main>
+<script src="site.js"></script>
+<script>
+const app=document.getElementById("app");
+let token="";try{token=sessionStorage.getItem("tk")||""}catch(e){}
+const fmt=n=>Number(n).toLocaleString("fr-DZ")+" دج";
+function h(tag,attrs,...kids){const e=document.createElement(tag);for(const k in(attrs||{})){if(k==="class")e.className=attrs[k];else if(k.startsWith("on"))e[k]=attrs[k];else e.setAttribute(k,attrs[k])}kids.flat().forEach(c=>e.append(c instanceof Node?c:document.createTextNode(c==null?"":String(c))));return e}
+function msg(text,bad){const m=h("div",{class:"msg"+(bad?" err":"")},text);app.prepend(m);setTimeout(()=>m.remove(),4000)}
+async function api(path,opt={}){
+  const r=await fetch(CONFIG.supabaseUrl+"/rest/v1/"+path,{...opt,headers:{apikey:CONFIG.supabaseKey,Authorization:"Bearer "+token,"Content-Type":"application/json",Prefer:"return=representation",...(opt.headers||{})}});
+  if(r.status===401){logout();throw new Error("انتهت الجلسة")}
+  const j=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error((j&&j.message)||("HTTP "+r.status));
+  return j;
+}
+function logout(){token="";try{sessionStorage.removeItem("tk")}catch(e){}showLogin()}
+document.getElementById("out").onclick=logout;
+
+function showLogin(){
+  document.getElementById("out").style.display="none";
+  app.replaceChildren();
+  if(!SB.on()){app.append(h("div",{class:"card"},"أضف supabaseUrl و supabaseKey في ملف site.js أولا."));return}
+  const em=h("input",{type:"email",placeholder:"الإيميل",autocomplete:"username"});
+  const pw=h("input",{type:"password",placeholder:"كلمة السر",autocomplete:"current-password"});
+  const go=async()=>{
+    try{
+      const r=await fetch(CONFIG.supabaseUrl+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:CONFIG.supabaseKey,"Content-Type":"application/json"},body:JSON.stringify({email:em.value.trim(),password:pw.value})});
+      const j=await r.json();
+      if(!r.ok)throw new Error(j.error_description||j.msg||"فشل الدخول");
+      token=j.access_token;try{sessionStorage.setItem("tk",token)}catch(e){}
+      showApp();
+    }catch(e){msg(e.message,true)}
+  };
+  pw.onkeydown=e=>{if(e.key==="Enter")go()};
+  app.append(h("div",{class:"card login"},h("h3",{},"دخول المدير"),em,pw,h("button",{class:"b",style:"width:100%;margin-top:8px",onclick:go},"دخول")));
+}
+
+const STAT={new:"جديد",confirmed:"مؤكد",shipped:"في الطريق",delivered:"تم التسليم",cancelled:"ملغى",returned:"مرتجع"};
+let tab="orders";
+function showApp(){
+  document.getElementById("out").style.display="";
+  app.replaceChildren();
+  const tabs=h("div",{class:"tabs"},
+    h("button",{class:tab==="orders"?"on":"",onclick:()=>{tab="orders";showApp()}},"الطلبات"),
+    h("button",{class:tab==="products"?"on":"",onclick:()=>{tab="products";showApp()}},"المنتجات"));
+  app.append(tabs);
+  (tab==="orders"?loadOrders:loadProducts)().catch(e=>msg(e.message,true));
+}
+
+async function loadOrders(){
+  const list=await api("orders?select=*&order=id.desc&limit=200");
+  const today=new Date().toDateString();
+  const valid=list.filter(o=>o.status!=="cancelled"&&o.status!=="returned");
+  const stats=h("div",{class:"stats"},
+    h("div",{},h("b",{},list.filter(o=>o.status==="new").length),"طلبات جديدة"),
+    h("div",{},h("b",{},list.filter(o=>new Date(o.created_at).toDateString()===today).length),"طلبات اليوم"),
+    h("div",{},h("b",{},fmt(valid.reduce((s,o)=>s+o.total,0))),"المبيعات (بدون الملغاة)"));
+  const csv=h("button",{class:"b g",onclick:()=>{
+    const esc=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+    const rows=[["id","date","name","phone","wilaya","address","payment","total","status","items"],...list.map(o=>[o.id,o.created_at,o.name,o.phone,o.wilaya,o.address,o.payment,o.total,o.status,o.items.map(i=>i.name+"x"+i.q).join(" | ")])];
+    const b=new Blob(["\ufeff"+rows.map(r=>r.map(esc).join(",")).join("\n")],{type:"text/csv"});
+    const a=h("a",{href:URL.createObjectURL(b),download:"orders.csv"});a.click();
+  }},"تصدير CSV");
+  const box=h("div",{class:"card"},h("div",{class:"row",style:"justify-content:space-between;margin-bottom:8px"},h("b",{},"آخر الطلبات"),csv));
+  if(!list.length)box.append("ما كاين حتى طلب.");
+  list.forEach(o=>{
+    const sel=h("select",{style:"width:auto",onchange:async()=>{try{await api("orders?id=eq."+o.id,{method:"PATCH",body:JSON.stringify({status:sel.value})});msg("تم تحديث الطلب #"+o.id)}catch(e){msg(e.message,true)}}},
+      Object.entries(STAT).map(([k,v])=>{const op=h("option",{value:k},v);if(k===o.status)op.selected=true;return op}));
+    box.append(h("div",{class:"o"},
+      h("div",{class:"row"},h("b",{},"#"+o.id),h("span",{},o.name),h("a",{href:"tel:"+o.phone},o.phone),h("span",{},o.wilaya),h("b",{},fmt(o.total)),h("span",{class:"muted"},o.payment==="cod"?"عند الاستلام":"إلكتروني"),sel),
+      h("div",{class:"muted"},new Date(o.created_at).toLocaleString("fr-DZ")+" · "+o.address),
+      h("div",{},o.items.map(i=>i.name+" × "+i.q).join("، "))));
+  });
+  app.append(stats,box);
+}
+
+async function loadProducts(){
+  const list=await api("products?select=*&order=id");
+  const box=h("div",{class:"card"},h("b",{},"المنتجات"));
+  const field=(lab,el)=>h("div",{},h("label",{},lab),el);
+  function editor(p){
+    const f={name:h("input",{value:p.name||""}),descr:h("input",{value:p.descr||""}),cat:h("input",{value:p.cat||""}),price:h("input",{type:"number",min:"0",value:p.price??""}),old_price:h("input",{type:"number",min:"0",value:p.old_price??""}),emoji:h("input",{value:p.emoji||"🛍️"}),slug:h("input",{value:p.slug||"",dir:"ltr"})};
+    const act=h("input",{type:"checkbox"});act.checked=p.active!==false;
+    const stk=h("input",{type:"checkbox"});stk.checked=p.in_stock!==false;
+    const save=h("button",{class:"b",onclick:async()=>{
+      const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),active:act.checked,in_stock:stk.checked};
+      if(!body.name||!body.slug||isNaN(body.price)){return msg("الاسم والرابط (slug) والسعر ضروريين",true)}
+      try{
+        if(p.id)await api("products?id=eq."+p.id,{method:"PATCH",body:JSON.stringify(body)});
+        else await api("products",{method:"POST",body:JSON.stringify(body)});
+        msg("تم الحفظ");showApp();
+      }catch(e){msg(e.message,true)}
+    }},p.id?"حفظ":"إضافة");
+    const del=p.id?h("button",{class:"b r",onclick:async()=>{if(!confirm("حذف "+p.name+"؟ الأحسن تخفيه بدل الحذف."))return;try{await api("products?id=eq."+p.id,{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"حذف"):"";
+    return h("div",{class:"o"},
+      h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug)),
+      h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del));
+  }
+  list.forEach(p=>box.append(editor(p)));
+  const add=h("div",{class:"card"},h("b",{},"منتج جديد"),editor({}));
+  app.append(box,add,h("div",{class:"muted"},"صفحات المنتجات الثابتة (للقوقل) تتحدث عندما نعاود توليدها. المنتجات الجديدة تبان في المتجر مباشرة."));
+}
+
+if(token&&SB.on())showApp();else showLogin();
+</script>
+</body>
+</html>

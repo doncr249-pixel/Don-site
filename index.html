@@ -208,7 +208,7 @@ function renderGrid(){
     const d=document.createElement("div");d.className="p";
     d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${fmt(p.price)}${p.old?`<span class="old">${fmt(p.old)}</span>`:""}</div><button class="add">أضف للسلة</button></div>`;
     {const a=document.createElement("a");a.href="p/"+p.slug+".html";a.textContent=p.name;d.querySelector("h3").appendChild(a)}d.querySelector("small").textContent=p.desc;
-    d.querySelector(".add").onclick=()=>{add(p.id);openCart()};
+    const ab=d.querySelector(".add");if(p.inStock===false){ab.disabled=true;ab.textContent="نفذت الكمية";ab.style.opacity=".5"}else{ab.onclick=()=>{add(p.id);openCart()}}
     $("grid").appendChild(d);
   });
 }
@@ -232,23 +232,42 @@ function closeAll(){$("drawer").classList.remove("show");$("ov").classList.remov
 $("openCart").onclick=openCart;$("closeCart").onclick=closeAll;$("ov").onclick=closeAll;$("closeModal").onclick=()=>$("modal").classList.remove("show");
 $("checkout").onclick=()=>{if(!cart.length)return alert("السلة فارغة");$("mTotal").textContent=fmt(totals().total);$("modal").classList.add("show")};
 
-$("form").onsubmit=e=>{
+$("form").onsubmit=async e=>{
   e.preventDefault();
-  const t=totals();const pay=document.querySelector('input[name="pay"]:checked').value;
-  const lines=cart.map(i=>`• ${P(i.id).name} × ${i.q} = ${fmt(P(i.id).price*i.q)}`).join("\n");
-  const msg=`طلب جديد 🛒\n${lines}\nالتوصيل: ${t.ship?fmt(t.ship):"مجاني"}\nالإجمالي: ${fmt(t.total)}\n\nالاسم: ${$("name").value}\nالهاتف: ${$("phone").value}\nالولاية: ${$("wilaya").value}\nالعنوان: ${$("addr").value}\nالدفع: ${pay==="cod"?"عند الاستلام":"إلكتروني"}`;
-  if(pay==="online"){
-    if(!CONFIG.paymentLink){return alert("الدفع الإلكتروني غير مفعّل بعد. اختار الدفع عند الاستلام.")}
-    window.open("https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg),"_blank");
-    location.href=CONFIG.paymentLink;
-  }else{
-    window.open("https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg),"_blank");
+  const btn=e.target.querySelector('button[type=submit]');
+  const pay=document.querySelector('input[name="pay"]:checked').value;
+  if(pay==="online"&&!CONFIG.paymentLink){return alert("الدفع الإلكتروني غير مفعّل بعد. اختار الدفع عند الاستلام.")}
+  let t=totals();let orderNo="";
+  if(SB.on()){
+    btn.disabled=true;btn.textContent="جاري تسجيل الطلب...";
+    try{
+      const r=await SB.rpc("create_order",{p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q}))});
+      orderNo=r.id;t={sub:r.subtotal,ship:r.shipping,total:r.total};
+    }catch(err){
+      btn.disabled=false;btn.textContent="تأكيد الطلب";
+      if(err.status&&err.status<500){return alert(err.message)}  // خطأ في المعطيات: نوقف
+      // مشكل في الشبكة أو السيرفر: نكمل بواتساب باش ما يضيعش الطلب
+    }
+    btn.disabled=false;btn.textContent="تأكيد الطلب";
   }
+  const lines=cart.map(i=>`• ${P(i.id).name} × ${i.q} = ${fmt(P(i.id).price*i.q)}`).join("\n");
+  const msg=`طلب جديد 🛒${orderNo?" #"+orderNo:""}\n${lines}\nالتوصيل: ${t.ship?fmt(t.ship):"مجاني"}\nالإجمالي: ${fmt(t.total)}\n\nالاسم: ${$("name").value}\nالهاتف: ${$("phone").value}\nالولاية: ${$("wilaya").value}\nالعنوان: ${$("addr").value}\nالدفع: ${pay==="cod"?"عند الاستلام":"إلكتروني"}`;
+  const wa="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg);
   track("Purchase",{value:t.total,currency:"DZD"});
   cart=[];update();closeAll();$("form").reset();
+  if(pay==="online"){
+    if(!orderNo)window.open(wa,"_blank");
+    location.href=CONFIG.paymentLink;
+  }else if(SB.on()){
+    alert("تم تسجيل طلبك"+(orderNo?" رقم #"+orderNo:"")+". اضغط موافق لتأكيده عبر واتساب.");
+    location.href=wa;
+  }else{
+    window.open(wa,"_blank");
+  }
 };
 
 renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
+loadRemote().then(ok=>{if(!ok)return;cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));renderFilters();renderGrid();update()});
 </script>
 </body>
 </html>

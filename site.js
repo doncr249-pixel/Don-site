@@ -6,9 +6,11 @@ const CONFIG = {
   freeShippingFrom: 8000,       // توصيل مجاني فوق هذا المبلغ
   paymentLink: "",              // رابط الدفع الإلكتروني (مثلا Chargily Pay). فارغ = غير مفعّل
   gaId: "",                     // معرّف Google Analytics مثل G-XXXXXXXXXX (فارغ = غير مفعّل)
-  pixelId: ""                   // معرّف Meta Pixel (فارغ = غير مفعّل)
+  pixelId: "",                  // معرّف Meta Pixel (فارغ = غير مفعّل)
+  supabaseUrl: "",              // رابط مشروع Supabase مثل https://xxxx.supabase.co (فارغ = بلا قاعدة بيانات)
+  supabaseKey: ""               // مفتاح anon (public) من Supabase ← Project Settings ← API
 };
-const PRODUCTS = [
+let PRODUCTS = [
   {id:1,slug:"habba-baraka",name:"زيت حبة البركة",desc:"100 مل",cat:"زيوت",price:1200,old:1500,e:"🫙"},
   {id:2,slug:"argan",name:"زيت الأركان",desc:"50 مل",cat:"زيوت",price:2200,e:"🌰"},
   {id:3,slug:"honey",name:"عسل طبيعي",desc:"500 غ",cat:"غذاء",price:2800,old:3200,e:"🍯"},
@@ -34,4 +36,36 @@ const PRODUCTS = [
 function track(ev,data){
   try{if(window.fbq)fbq("track",ev,data||{})}catch(e){}
   try{if(window.gtag)gtag("event",ev==="AddToCart"?"add_to_cart":ev==="Purchase"?"purchase":ev,{value:data&&data.value,currency:"DZD"})}catch(e){}
+}
+
+/* ====== قاعدة البيانات (Supabase): المنتجات والطلبات ====== */
+const SB = {
+  on(){return !!(CONFIG.supabaseUrl&&CONFIG.supabaseKey)},
+  headers(){return {apikey:CONFIG.supabaseKey,Authorization:"Bearer "+CONFIG.supabaseKey,"Content-Type":"application/json"}},
+  async get(path){
+    const r=await fetch(CONFIG.supabaseUrl+"/rest/v1/"+path,{headers:SB.headers()});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    return r.json();
+  },
+  async rpc(fn,body){
+    const r=await fetch(CONFIG.supabaseUrl+"/rest/v1/rpc/"+fn,{method:"POST",headers:SB.headers(),body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok){const e=new Error((j&&j.message)||("HTTP "+r.status));e.status=r.status;throw e}
+    return j;
+  }
+};
+/* يجيب المنتجات والإعدادات من قاعدة البيانات. إذا فشل، يبقى على المنتجات الثابتة */
+async function loadRemote(){
+  if(!SB.on())return false;
+  try{
+    const [prods,sets]=await Promise.all([SB.get("products?active=eq.true&order=id"),SB.get("settings?select=key,value")]);
+    if(Array.isArray(prods)&&prods.length){
+      PRODUCTS=prods.map(r=>({id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",inStock:r.in_stock!==false}));
+    }
+    (sets||[]).forEach(x=>{
+      if(x.key==="shipping_fee")CONFIG.shipping=Number(x.value);
+      if(x.key==="free_shipping_from")CONFIG.freeShippingFrom=Number(x.value);
+    });
+    return true;
+  }catch(e){return false}
 }
