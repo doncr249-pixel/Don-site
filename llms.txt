@@ -19,3 +19,12 @@
 - [زيت الأركان: الفرق بين الغذائي والتجميلي وكيف تقرأ الملصق](https://doncr249-pixel.github.io/Don-site/guide/argan-oil.html): شرح الفرق بين نوعي زيت الأركان ونقاط التحقق من الملصق قبل الشراء.
 - [كيف تشتري زيت حبة البركة وتخزنه](https://doncr249-pixel.github.io/Don-site/guide/black-seed-oil.html): نقاط للتحقق من الملصق والعبوة وطريقة حفظ زيت حبة البركة.
 - [كيف تطلب من متجر إلكتروني في الجزائر بأمان](https://doncr249-pixel.github.io/Don-site/guide/buy-online-algeria.html): قائمة تحقق بسيطة قبل أن تطلب من أي متجر إلكتروني.
+
+## Français
+- [Boutique (FR)](https://doncr249-pixel.github.io/Don-site/fr/): Boutique Nature, soins naturels, livraison 58 wilayas, paiement à la livraison
+- [Huile de nigelle (100 ml)](https://doncr249-pixel.github.io/Don-site/fr/p/habba-baraka.html): 1 200 DA
+- [Huile d'argan (50 ml)](https://doncr249-pixel.github.io/Don-site/fr/p/argan.html): 2 200 DA
+- [Miel naturel (500 g)](https://doncr249-pixel.github.io/Don-site/fr/p/honey.html): 2 800 DA
+- [Savon naturel (pièce)](https://doncr249-pixel.github.io/Don-site/fr/p/soap.html): 450 DA
+- [Crème pour les mains (75 ml)](https://doncr249-pixel.github.io/Don-site/fr/p/hand-cream.html): 900 DA
+- [Shampoing naturel (250 ml)](https://doncr249-pixel.github.io/Don-site/fr/p/shampoo.html): 1 400 DA

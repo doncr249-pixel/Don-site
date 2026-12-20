@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="UTF-8"><meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivre ma commande | Boutique Nature</title>
+<link rel="icon" href="../favicon.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Tahoma,Arial,sans-serif;background:#faf8f4;color:#222;line-height:1.7}
+nav{background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.08);padding:12px 16px}
+nav a{font-weight:bold;font-size:1.2rem;color:#1f6f5c;text-decoration:none}
+main{max-width:480px;margin:20px auto;padding:0 14px}
+.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 6px rgba(0,0,0,.08);margin-bottom:14px}
+input{width:100%;padding:10px;margin:6px 0 10px;border:1px solid #ccc;border-radius:8px;font:inherit}
+button{background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:11px;width:100%;font:inherit;cursor:pointer}
+.err{background:#fde8e8;color:#a22;padding:8px;border-radius:8px;margin-top:10px}
+.tl{list-style:none;margin:12px 0}
+.tl li{padding:6px 0;color:#999}.tl li:before{content:"○ ";}
+.tl li.on{color:#1f6f5c;font-weight:bold}.tl li.on:before{content:"● ";}
+.bad{color:#a22;font-weight:bold}
+</style>
+</head>
+<body>
+<nav><a href="./" id="home">Boutique Nature</a></nav>
+<main>
+<div class="card"><h1 id="h" style="font-size:1.2rem">📦 تتبع طلبي</h1>
+<form id="f"><label id="l1">رقم الطلب</label><input id="oid" inputmode="numeric" required>
+<label id="l2">رقم الهاتف</label><input id="ph" inputmode="tel" required>
+<button id="go">تتبع</button></form><div id="res"></div></div>
+</main>
+<script src="../config.js"></script>
+<script src="../site.js"></script>
+<script>
+const FR=LANG==="fr";
+const S=FR?{h:"📦 Suivre ma commande",l1:"Numéro de commande",l2:"Téléphone",go:"Suivre",nf:"Commande introuvable. Vérifiez le numéro et le téléphone.",off:"Suivi indisponible pour le moment.",st:{new:"Reçue",confirmed:"Confirmée",shipped:"Expédiée",delivered:"Livrée",cancelled:"Annulée",returned:"Retournée"},tr:"Code de suivi",tot:"Total",dl:{home:"Livraison à domicile",desk:"Livraison au bureau"}}
+:{h:"📦 تتبع طلبي",l1:"رقم الطلب",l2:"رقم الهاتف",go:"تتبع",nf:"الطلب غير موجود. تأكد من الرقم والهاتف.",off:"التتبع غير متاح حاليا.",st:{new:"تم استلام الطلب",confirmed:"تم التأكيد",shipped:"في الطريق",delivered:"تم التسليم",cancelled:"ملغى",returned:"مرتجع"},tr:"رقم التتبع",tot:"الإجمالي",dl:{home:"توصيل للمنزل",desk:"توصيل للمكتب"}};
+const $=i=>document.getElementById(i);
+$("h").textContent=S.h;$("l1").textContent=S.l1;$("l2").textContent=S.l2;$("go").textContent=S.go;
+const FLOW=["new","confirmed","shipped","delivered"];
+$("f").onsubmit=async e=>{
+  e.preventDefault();const res=$("res");res.replaceChildren();
+  const bad=t=>{const d=document.createElement("div");d.className="err";d.textContent=t;res.append(d)};
+  if(!SB.on())return bad(S.off);
+  let r;try{r=await SB.rpc("track_order",{p_id:parseInt($("oid").value,10),p_phone:$("ph").value.trim()})}catch(x){return bad(S.off)}
+  if(!r)return bad(S.nf);
+  const ul=document.createElement("ul");ul.className="tl";
+  if(r.status==="cancelled"||r.status==="returned"){const li=document.createElement("li");li.className="bad";li.textContent=S.st[r.status];ul.append(li)}
+  else{const idx=FLOW.indexOf(r.status);FLOW.forEach((k,i)=>{const li=document.createElement("li");if(i<=idx)li.className="on";li.textContent=S.st[k];ul.append(li)})}
+  res.append(ul);
+  const info=document.createElement("div");
+  const items=(r.items||[]).map(i=>i.name+" × "+i.q).join(", ");
+  info.textContent=items+" — "+S.tot+": "+money(r.total)+" — "+(S.dl[r.delivery]||"");
+  res.append(info);
+  if(r.tracking_code){const t=document.createElement("div");t.textContent=S.tr+": "+r.tracking_code;t.style.marginTop="6px";res.append(t)}
+};
+</script>
+</body>
+</html>

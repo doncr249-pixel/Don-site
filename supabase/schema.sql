@@ -16,6 +16,10 @@ create table if not exists public.products (
   image_url text,
   active boolean not null default true,
   in_stock boolean not null default true,
+  stock integer check (stock is null or stock >= 0),   -- فارغ = كمية غير محدودة
+  name_fr text not null default '',
+  descr_fr text not null default '',
+  cat_fr text not null default '',
   created_at timestamptz not null default now()
 );
 
@@ -38,6 +42,8 @@ create table if not exists public.orders (
   total integer not null,
   status text not null default 'new'
     check (status in ('new','confirmed','shipped','delivered','cancelled','returned')),
+  delivery text not null default 'home' check (delivery in ('home','desk')),
+  tracking_code text,
   note text
 );
 
@@ -47,11 +53,35 @@ create table if not exists public.private_settings (
   value text not null
 );
 
+-- ترقية لمن شغّل نسخة قديمة من الملف
+alter table public.products add column if not exists stock integer check (stock is null or stock >= 0);
+alter table public.products add column if not exists name_fr text not null default '';
+alter table public.products add column if not exists descr_fr text not null default '';
+alter table public.products add column if not exists cat_fr text not null default '';
+alter table public.orders add column if not exists delivery text not null default 'home' check (delivery in ('home','desk'));
+alter table public.orders add column if not exists tracking_code text;
+
+-- أسعار التوصيل حسب الولاية (desk فارغ = التوصيل للمكتب غير متوفر)
+create table if not exists public.shipping_rates (
+  wilaya_code integer primary key check (wilaya_code between 1 and 58),
+  home integer not null check (home >= 0),
+  desk integer check (desk is null or desk >= 0)
+);
+
+-- أرقام محظورة
+create table if not exists public.blocked_phones (
+  phone text primary key,
+  reason text,
+  created_at timestamptz not null default now()
+);
+
 -- ---------- الأمان (RLS) ----------
 alter table public.products enable row level security;
 alter table public.settings enable row level security;
 alter table public.orders enable row level security;
 alter table public.private_settings enable row level security;
+alter table public.shipping_rates enable row level security;
+alter table public.blocked_phones enable row level security;
 
 -- الزائر: يشوف المنتجات الظاهرة والإعدادات فقط
 drop policy if exists "public read products" on public.products;
@@ -72,24 +102,41 @@ drop policy if exists "admin orders" on public.orders;
 create policy "admin orders" on public.orders
   for all to authenticated using (true) with check (true);
 
+drop policy if exists "public read shipping" on public.shipping_rates;
+create policy "public read shipping" on public.shipping_rates
+  for select to anon, authenticated using (true);
+drop policy if exists "admin shipping" on public.shipping_rates;
+create policy "admin shipping" on public.shipping_rates
+  for all to authenticated using (true) with check (true);
+drop policy if exists "admin blocked" on public.blocked_phones;
+create policy "admin blocked" on public.blocked_phones
+  for all to authenticated using (true) with check (true);
+-- blocked_phones: الزائر ما يقدر يقراها ولا يكتب فيها
+
 -- الزائر ما عندو حتى صلاحية مباشرة على الطلبات: يدخلها عبر الدالة تحت فقط
 -- private_settings: بلا سياسات = ما حد يقراها من الـ API
 revoke all on public.private_settings from anon, authenticated;
 
--- ---------- إنشاء طلب (الأسعار تتحسب هنا، مش من المتصفح) ----------
+-- ---------- إنشاء طلب (الأسعار والتوصيل والمخزون تتحسب هنا، مش من المتصفح) ----------
+drop function if exists public.create_order(text,text,text,text,text,jsonb);
 create or replace function public.create_order(
   p_name text, p_phone text, p_wilaya text, p_address text,
-  p_payment text, p_items jsonb
+  p_payment text, p_items jsonb, p_delivery text default 'home'
 ) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   it jsonb;
   pr public.products%rowtype;
+  rate public.shipping_rates%rowtype;
   q int;
   sub int := 0;
   ship int;
   fee int;
   free_from int;
+  max_day int;
+  max_hour int;
+  cnt int;
+  code int;
   lines jsonb := '[]'::jsonb;
   oid bigint;
 begin
@@ -103,33 +150,104 @@ begin
     raise exception 'العنوان غير صالح'; end if;
   if coalesce(p_payment,'') not in ('cod','online') then
     raise exception 'طريقة الدفع غير صالحة'; end if;
+  if coalesce(p_delivery,'') not in ('home','desk') then
+    raise exception 'طريقة التوصيل غير صالحة'; end if;
   if jsonb_typeof(p_items) <> 'array'
      or not (jsonb_array_length(p_items) between 1 and 30) then
     raise exception 'السلة فارغة'; end if;
 
+  -- حماية من الطلبات المزيفة
+  if exists (select 1 from public.blocked_phones where phone = p_phone) then
+    raise exception 'تعذر تسجيل الطلب. تواصل معنا عبر واتساب'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_day'), 3) into max_day;
+  select count(*) into cnt from public.orders
+    where phone = p_phone and created_at > now() - interval '24 hours' and status <> 'cancelled';
+  if cnt >= max_day then
+    raise exception 'وصلت الحد الأقصى من الطلبات اليوم. تواصل معنا عبر واتساب'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_hour'), 100) into max_hour;
+  select count(*) into cnt from public.orders where created_at > now() - interval '1 hour';
+  if cnt >= max_hour then
+    raise exception 'الموقع مشغول حاليا. حاول بعد قليل أو تواصل معنا عبر واتساب'; end if;
+
+  begin
+    code := split_part(p_wilaya, ' - ', 1)::int;
+  exception when others then
+    code := null;
+  end;
+  if code is null or code not between 1 and 58 then
+    raise exception 'الولاية غير صالحة'; end if;
+
   for it in select value from jsonb_array_elements(p_items) loop
     select * into pr from public.products
-      where id = (it->>'id')::bigint and active;
+      where id = (it->>'id')::bigint and active for update;
     if not found then raise exception 'منتج غير متوفر'; end if;
     if not pr.in_stock then raise exception 'نفذت الكمية: %', pr.name; end if;
     q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
+    if pr.stock is not null then
+      if pr.stock < q then
+        raise exception 'الكمية المتوفرة من % هي %', pr.name, pr.stock; end if;
+      update public.products set stock = stock - q where id = pr.id;
+    end if;
     sub := sub + pr.price * q;
     lines := lines || jsonb_build_object('id', pr.id, 'name', pr.name, 'price', pr.price, 'q', q);
   end loop;
 
   select coalesce((select value::int from public.settings where key = 'shipping_fee'), 600) into fee;
   select coalesce((select value::int from public.settings where key = 'free_shipping_from'), 8000) into free_from;
-  ship := case when sub >= free_from then 0 else fee end;
+  select * into rate from public.shipping_rates where wilaya_code = code;
+  if found then
+    ship := case p_delivery when 'desk' then rate.desk else rate.home end;
+    if ship is null then raise exception 'التوصيل للمكتب غير متوفر في هذه الولاية'; end if;
+  else
+    ship := fee;
+  end if;
+  if sub >= free_from then ship := 0; end if;
 
-  insert into public.orders(name, phone, wilaya, address, payment, items, subtotal, shipping, total)
-  values (trim(p_name), p_phone, trim(p_wilaya), trim(p_address), p_payment, lines, sub, ship, sub + ship)
+  insert into public.orders(name, phone, wilaya, address, payment, items, subtotal, shipping, total, delivery)
+  values (trim(p_name), p_phone, trim(p_wilaya), trim(p_address), p_payment, lines, sub, ship, sub + ship, p_delivery)
   returning id into oid;
 
   return jsonb_build_object('id', oid, 'subtotal', sub, 'shipping', ship, 'total', sub + ship);
 end $$;
 
-revoke all on function public.create_order(text,text,text,text,text,jsonb) from public;
-grant execute on function public.create_order(text,text,text,text,text,jsonb) to anon, authenticated;
+revoke all on function public.create_order(text,text,text,text,text,jsonb,text) from public;
+grant execute on function public.create_order(text,text,text,text,text,jsonb,text) to anon, authenticated;
+
+-- ---------- تتبع الطلب (رقم الطلب + الهاتف) ----------
+create or replace function public.track_order(p_id bigint, p_phone text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o public.orders%rowtype;
+begin
+  select * into o from public.orders where id = p_id and phone = p_phone;
+  if not found then return null; end if;
+  return jsonb_build_object(
+    'id', o.id, 'status', o.status, 'created_at', o.created_at, 'total', o.total,
+    'delivery', o.delivery, 'tracking_code', o.tracking_code,
+    'items', (select coalesce(jsonb_agg(jsonb_build_object('name', x->>'name', 'q', (x->>'q')::int)), '[]'::jsonb)
+              from jsonb_array_elements(o.items) x));
+end $$;
+revoke all on function public.track_order(bigint, text) from public;
+grant execute on function public.track_order(bigint, text) to anon, authenticated;
+
+-- ---------- ترجيع المخزون عند إلغاء أو إرجاع طلب ----------
+create or replace function public.orders_restock() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare it jsonb; was boolean; is_now boolean;
+begin
+  was := old.status in ('cancelled','returned');
+  is_now := new.status in ('cancelled','returned');
+  if was = is_now then return new; end if;
+  for it in select value from jsonb_array_elements(new.items) loop
+    update public.products
+      set stock = case when is_now then stock + (it->>'q')::int
+                       else greatest(0, stock - (it->>'q')::int) end
+      where id = (it->>'id')::bigint and stock is not null;
+  end loop;
+  return new;
+end $$;
+drop trigger if exists trg_orders_restock on public.orders;
+create trigger trg_orders_restock after update of status on public.orders
+  for each row execute function public.orders_restock();
 
 -- ---------- حفظ الأسرار من لوحة التحكم (للمدير فقط، كتابة فقط) ----------
 create or replace function public.admin_set_private(p_key text, p_value text)
@@ -167,8 +285,14 @@ create policy "admin delete product images" on storage.objects
 
 -- ---------- بيانات البداية ----------
 insert into public.settings(key, value) values
-  ('shipping_fee','600'), ('free_shipping_from','8000')
+  ('shipping_fee','600'), ('free_shipping_from','8000'),
+  ('max_orders_per_day','3'), ('max_orders_per_hour','100'), ('low_stock_at','5')
 on conflict (key) do nothing;
+
+-- سعر التوصيل للمنزل 600 دج لكل الولايات (بدّلو من لوحة التحكم). التوصيل للمكتب غير مفعّل حتى تحدد سعرو.
+insert into public.shipping_rates(wilaya_code, home, desk)
+select g, 600, null from generate_series(1, 58) g
+on conflict (wilaya_code) do nothing;
 
 insert into public.products (id, slug, name, descr, cat, price, old_price, emoji) values
   (1,'habba-baraka','زيت حبة البركة','100 مل','زيوت',1200,1500,'🫙'),
@@ -178,6 +302,17 @@ insert into public.products (id, slug, name, descr, cat, price, old_price, emoji
   (5,'hand-cream','كريم اليدين','75 مل','عناية',900,null,'🧴'),
   (6,'shampoo','شامبو طبيعي','250 مل','عناية',1400,null,'🌿')
 on conflict (id) do nothing;
+
+update public.products set name_fr = v.n, descr_fr = v.d, cat_fr = v.c
+from (values
+  (1,'Huile de nigelle','100 ml','Huiles'),
+  (2,'Huile d''argan','50 ml','Huiles'),
+  (3,'Miel naturel','500 g','Alimentation'),
+  (4,'Savon naturel','1 pièce','Soins'),
+  (5,'Crème pour les mains','75 ml','Soins'),
+  (6,'Shampooing naturel','250 ml','Soins')
+) as v(id, n, d, c)
+where public.products.id = v.id and public.products.name_fr = '';
 
 select setval(pg_get_serial_sequence('public.products','id'),
               (select max(id) from public.products));

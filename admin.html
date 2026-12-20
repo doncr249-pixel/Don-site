@@ -31,11 +31,17 @@ input,select{font-family:inherit;font-size:.95rem;padding:7px;border:1px solid #
 .msg{padding:8px;border-radius:8px;margin-bottom:10px;background:#e9f3ef}
 .err{background:#fde8e8;color:#a22}
 a{color:#1f6f5c}
+.badge{background:#fde8e8;color:#a22;border-radius:10px;padding:1px 8px;font-size:.75rem}
+.low{background:#fff4d6;color:#7a5a00}
+#slip{display:none}
+@media print{body>*{display:none!important}body>#slip{display:block!important}
+.sl{page-break-after:always;border:1px solid #000;padding:12px;margin:0 0 10px;font-size:14px}.sl h3{margin-bottom:6px}}
 </style>
 </head>
 <body>
 <header><b>🌿 لوحة التحكم</b><button class="b g" id="out" style="display:none">خروج</button></header>
 <main id="app"></main>
+<div id="slip"></div>
 <script>window.NO_TRACK=1;window.IS_ADMIN=1</script>
 <script src="config.js"></script>
 <script src="site.js"></script>
@@ -157,30 +163,68 @@ function showApp(){
 }
 
 async function loadOrders(){
-  const list=await api("orders?select=*&order=id.desc&limit=200");
+  const [list,prods,setRows]=await Promise.all([api("orders?select=*&order=id.desc&limit=500"),api("products?select=name,stock,in_stock,active"),api("settings?select=key,value&key=eq.low_stock_at")]);
+  const lowAt=parseInt((setRows[0]||{}).value,10)||5;
   const today=new Date().toDateString();
   const valid=list.filter(o=>o.status!=="cancelled"&&o.status!=="returned");
+  const bad={};list.forEach(o=>{if(o.status==="cancelled"||o.status==="returned")bad[o.phone]=(bad[o.phone]||0)+1});
   const stats=h("div",{class:"stats"},
     h("div",{},h("b",{},list.filter(o=>o.status==="new").length),"طلبات جديدة"),
     h("div",{},h("b",{},list.filter(o=>new Date(o.created_at).toDateString()===today).length),"طلبات اليوم"),
     h("div",{},h("b",{},fmt(valid.reduce((s,o)=>s+o.total,0))),"المبيعات (بدون الملغاة)"));
+  const low=prods.filter(p=>p.active!==false&&p.stock!=null&&p.stock<=lowAt);
+  if(low.length)app.append(h("div",{class:"msg low"},"⚠️ مخزون قليل: "+low.map(p=>p.name+" ("+p.stock+")").join("، ")));
   const csv=h("button",{class:"b g",onclick:()=>{
     const esc=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
-    const rows=[["id","date","name","phone","wilaya","address","payment","total","status","items"],...list.map(o=>[o.id,o.created_at,o.name,o.phone,o.wilaya,o.address,o.payment,o.total,o.status,o.items.map(i=>i.name+"x"+i.q).join(" | ")])];
+    const rows=[["id","date","name","phone","wilaya","address","delivery","payment","shipping","total","status","tracking","note","items"],...list.map(o=>[o.id,o.created_at,o.name,o.phone,o.wilaya,o.address,o.delivery,o.payment,o.shipping,o.total,o.status,o.tracking_code,o.note,o.items.map(i=>i.name+"x"+i.q).join(" | ")])];
     const b=new Blob(["\ufeff"+rows.map(r=>r.map(esc).join(",")).join("\n")],{type:"text/csv"});
     const a=h("a",{href:URL.createObjectURL(b),download:"orders.csv"});a.click();
   }},"تصدير CSV");
-  const box=h("div",{class:"card"},h("div",{class:"row",style:"justify-content:space-between;margin-bottom:8px"},h("b",{},"آخر الطلبات"),csv));
-  if(!list.length)box.append("ما كاين حتى طلب.");
-  list.forEach(o=>{
-    const sel=h("select",{style:"width:auto",onchange:async()=>{try{await api("orders?id=eq."+o.id,{method:"PATCH",body:JSON.stringify({status:sel.value})});msg("تم تحديث الطلب #"+o.id)}catch(e){msg(e.message,true)}}},
+  // فلاتر
+  const q=h("input",{placeholder:"بحث: اسم / هاتف / رقم الطلب",style:"flex:2;min-width:160px"});
+  const fs=h("select",{style:"flex:1;min-width:110px"},h("option",{value:""},"كل الحالات"),Object.entries(STAT).map(([k,v])=>h("option",{value:k},v)));
+  const wl=[...new Set(list.map(o=>o.wilaya))].sort((x,y)=>parseInt(x)-parseInt(y));
+  const fw=h("select",{style:"flex:1;min-width:110px"},h("option",{value:""},"كل الولايات"),wl.map(w=>h("option",{value:w},w)));
+  const picked=new Set();
+  const printBtn=h("button",{class:"b g",onclick:()=>printSlips(list.filter(o=>picked.has(o.id)))},"🖨️ طباعة وصل التوصيل");
+  const box=h("div",{class:"card"},h("div",{class:"row",style:"justify-content:space-between;margin-bottom:8px"},h("b",{},"الطلبات"),h("span",{class:"row"},printBtn,csv)),h("div",{class:"row",style:"margin-bottom:8px"},q,fs,fw));
+  const holder=h("div",{});box.append(holder);
+  function draw(){
+    holder.replaceChildren();
+    const t=q.value.trim().toLowerCase();
+    const rows=list.filter(o=>(!fs.value||o.status===fs.value)&&(!fw.value||o.wilaya===fw.value)&&(!t||[o.id,o.name,o.phone].join(" ").toLowerCase().includes(t)));
+    if(!rows.length)holder.append("ما كاين حتى طلب.");
+    rows.forEach(o=>holder.append(orderRow(o)));
+  }
+  function orderRow(o){
+    const sel=h("select",{style:"width:auto",onchange:async()=>{try{await api("orders?id=eq."+o.id,{method:"PATCH",body:JSON.stringify({status:sel.value})});o.status=sel.value;msg("تم تحديث الطلب #"+o.id)}catch(e){msg(e.message,true)}}},
       Object.entries(STAT).map(([k,v])=>{const op=h("option",{value:k},v);if(k===o.status)op.selected=true;return op}));
-    box.append(h("div",{class:"o"},
-      h("div",{class:"row"},h("b",{},"#"+o.id),h("span",{},o.name),h("a",{href:"tel:"+o.phone},o.phone),h("span",{},o.wilaya),h("b",{},fmt(o.total)),h("span",{class:"muted"},o.payment==="cod"?"عند الاستلام":"إلكتروني"),sel),
+    const cb=h("input",{type:"checkbox",style:"width:auto",onchange:()=>{cb.checked?picked.add(o.id):picked.delete(o.id)}});cb.checked=picked.has(o.id);
+    const note=h("input",{value:o.note||"",placeholder:"ملاحظة داخلية",style:"flex:2;min-width:140px"});
+    const trk=h("input",{value:o.tracking_code||"",placeholder:"رقم التتبع (شركة التوصيل)",dir:"ltr",style:"flex:1;min-width:130px"});
+    const sv=h("button",{class:"b g",onclick:async()=>{try{const body={note:note.value.trim()||null,tracking_code:trk.value.trim()||null};await api("orders?id=eq."+o.id,{method:"PATCH",body:JSON.stringify(body)});Object.assign(o,body);msg("تم الحفظ #"+o.id)}catch(e){msg(e.message,true)}}},"حفظ");
+    const blk=h("button",{class:"b r",onclick:async()=>{if(!confirm("حظر الرقم "+o.phone+" من الطلب؟"))return;try{await api("blocked_phones?on_conflict=phone",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({phone:o.phone,reason:"order #"+o.id})});msg("تم حظر "+o.phone)}catch(e){msg(e.message,true)}}},"حظر الرقم");
+    return h("div",{class:"o"},
+      h("div",{class:"row"},cb,h("b",{},"#"+o.id),h("span",{},o.name),h("a",{href:"tel:"+o.phone},o.phone),h("span",{},o.wilaya),h("b",{},fmt(o.total)),h("span",{class:"muted"},(o.payment==="cod"?"عند الاستلام":"إلكتروني")+" · "+(o.delivery==="desk"?"مكتب":"منزل")),(bad[o.phone]-((o.status==="cancelled"||o.status==="returned")?1:0))>0?h("span",{class:"badge"},"⚠️ "+(bad[o.phone]-((o.status==="cancelled"||o.status==="returned")?1:0))+" طلب ملغى/مرتجع آخر لنفس الرقم"):"",sel),
       h("div",{class:"muted"},new Date(o.created_at).toLocaleString("fr-DZ")+" · "+o.address),
-      h("div",{},o.items.map(i=>i.name+" × "+i.q).join("، "))));
-  });
+      h("div",{},o.items.map(i=>i.name+" × "+i.q).join("، ")),
+      h("div",{class:"row",style:"margin-top:6px"},note,trk,sv,blk));
+  }
+  [q,fs,fw].forEach(e=>{e.oninput=draw;e.onchange=draw});
+  draw();
   app.append(stats,box);
+}
+function printSlips(rows){
+  if(!rows.length)return msg("اختار طلبات بالمربع الصغير أولا",true);
+  const sl=document.getElementById("slip");sl.replaceChildren();
+  rows.forEach(o=>sl.append(h("div",{class:"sl"},
+    h("h3",{},(window.CONFIG&&CONFIG.brand||"")+" — طلب #"+o.id),
+    h("div",{},"الاسم: "+o.name),h("div",{},"الهاتف: "+o.phone),h("div",{},"الولاية: "+o.wilaya),h("div",{},"العنوان: "+o.address),
+    h("div",{},"التوصيل: "+(o.delivery==="desk"?"للمكتب":"للمنزل")),
+    h("div",{},"المنتجات: "+o.items.map(i=>i.name+" × "+i.q).join("، ")),
+    h("h3",{style:"margin-top:8px"},o.payment==="cod"?"المبلغ المطلوب عند الاستلام: "+fmt(o.total):"مدفوع إلكترونيا — لا تحصيل"),
+    o.note?h("div",{},"ملاحظة: "+o.note):"")));
+  window.print();
 }
 
 async function loadProducts(){
@@ -188,7 +232,7 @@ async function loadProducts(){
   const box=h("div",{class:"card"},h("b",{},"المنتجات"));
   const field=(lab,el)=>h("div",{},h("label",{},lab),el);
   function editor(p){
-    const f={image_url:h("input",{value:p.image_url||"",dir:"ltr",placeholder:"https://..."}),name:h("input",{value:p.name||""}),descr:h("input",{value:p.descr||""}),cat:h("input",{value:p.cat||""}),price:h("input",{type:"number",min:"0",value:p.price??""}),old_price:h("input",{type:"number",min:"0",value:p.old_price??""}),emoji:h("input",{value:p.emoji||"🛍️"}),slug:h("input",{value:p.slug||"",dir:"ltr"})};
+    const f={image_url:h("input",{value:p.image_url||"",dir:"ltr",placeholder:"https://..."}),name:h("input",{value:p.name||""}),descr:h("input",{value:p.descr||""}),cat:h("input",{value:p.cat||""}),price:h("input",{type:"number",min:"0",value:p.price??""}),old_price:h("input",{type:"number",min:"0",value:p.old_price??""}),emoji:h("input",{value:p.emoji||"🛍️"}),slug:h("input",{value:p.slug||"",dir:"ltr"}),stock:h("input",{type:"number",min:"0",value:p.stock??"",placeholder:"فارغ = بلا حد"}),name_fr:h("input",{value:p.name_fr||"",dir:"ltr"}),descr_fr:h("input",{value:p.descr_fr||"",dir:"ltr"}),cat_fr:h("input",{value:p.cat_fr||"",dir:"ltr"})};
     const up=h("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
     up.onchange=async()=>{
       if(!up.files[0])return;
@@ -197,7 +241,7 @@ async function loadProducts(){
     const act=h("input",{type:"checkbox"});act.checked=p.active!==false;
     const stk=h("input",{type:"checkbox"});stk.checked=p.in_stock!==false;
     const save=h("button",{class:"b",onclick:async()=>{
-      const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),image_url:f.image_url.value.trim()||null,active:act.checked,in_stock:stk.checked};
+      const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),image_url:f.image_url.value.trim()||null,active:act.checked,in_stock:stk.checked,stock:f.stock.value===""?null:Math.max(0,parseInt(f.stock.value,10)||0),name_fr:f.name_fr.value.trim()||null,descr_fr:f.descr_fr.value.trim()||null,cat_fr:f.cat_fr.value.trim()||null};
       if(!body.name||!body.slug||isNaN(body.price)){return msg("الاسم والرابط (slug) والسعر ضروريين",true)}
       if(body.image_url&&!/^https:\/\//.test(body.image_url)){return msg("رابط الصورة لازم يبدا بـ https://",true)}
       try{
@@ -208,7 +252,7 @@ async function loadProducts(){
     }},p.id?"حفظ":"إضافة");
     const del=p.id?h("button",{class:"b r",onclick:async()=>{if(!confirm("حذف "+p.name+"؟ الأحسن تخفيه بدل الحذف."))return;try{await api("products?id=eq."+p.id,{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"حذف"):"";
     return h("div",{class:"o"},
-      h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug),field("رابط الصورة",f.image_url),field("رفع صورة",up)),
+      h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug),field("رابط الصورة",f.image_url),field("رفع صورة",up),field("الكمية بالمخزون",f.stock),field("الاسم بالفرنسية",f.name_fr),field("الوصف بالفرنسية",f.descr_fr),field("الفئة بالفرنسية",f.cat_fr)),
       h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del));
   }
   list.forEach(p=>box.append(editor(p)));
@@ -218,11 +262,14 @@ async function loadProducts(){
 
 const SET_FIELDS=[
   ["store_name","اسم المتجر (يتغير في الصفحات مباشرة)","text",v=>v.length>=2&&v.length<=40&&!/[<>]/.test(v)],
+  ["store_name_fr","اسم المتجر بالفرنسية (Boutique ...)","text",v=>v.length>=2&&v.length<=40&&!/[<>]/.test(v)],
   ["whatsapp","رقم واتساب (بصيغة دولية بلا + مثل 213550123456)","tel",v=>/^[0-9]{10,15}$/.test(v)],
   ["phone","رقم الهاتف للعرض","tel",v=>/^[0-9+ ]{8,20}$/.test(v)],
   ["payment_link","رابط الدفع الإلكتروني (Chargily أو غيره)","url",v=>/^https:\/\//.test(v)],
   ["shipping_fee","سعر التوصيل (دج)","number",v=>/^[0-9]{1,6}$/.test(v)],
   ["free_shipping_from","توصيل مجاني فوق (دج)","number",v=>/^[0-9]{1,7}$/.test(v)],
+  ["max_orders_per_day","أقصى عدد طلبات لنفس الرقم في 24 ساعة","number",v=>/^[0-9]{1,3}$/.test(v)&&+v>=1],
+  ["low_stock_at","تنبيه المخزون القليل عند (قطع)","number",v=>/^[0-9]{1,4}$/.test(v)],
   ["ga_id","معرّف Google Analytics (G-XXXXXXXXXX)","text",v=>/^G-[A-Z0-9]+$/.test(v)],
   ["pixel_id","معرّف Meta Pixel (أرقام)","text",v=>/^[0-9]{5,20}$/.test(v)],
   ["instagram","رابط انستغرام","url",v=>/^https:\/\//.test(v)],
@@ -251,7 +298,45 @@ async function loadSettings(){
       }catch(e){msg(e.message,true)}
     }},"حفظ"));
   const conn=h("div",{class:"card"},h("b",{},"ربط Supabase"),h("div",{class:"muted",dir:"ltr",style:"margin:6px 0"},CONFIG.supabaseUrl),h("button",{class:"b g",onclick:showSetup},"تغيير الربط"));
-  app.append(box,tg,conn);
+  const ship=await shippingCard();
+  const blk=await blockCard();
+  app.append(box,ship,blk,tg,conn);
+}
+async function shippingCard(){
+  const rows=await api("shipping_rates?select=*&order=wilaya_code");
+  const WN=window.WILAYAS_AR_ADMIN||[];
+  const card=h("div",{class:"card"},h("b",{},"أسعار التوصيل حسب الولاية"),h("div",{class:"muted",style:"margin-bottom:8px"},"سعر المنزل لازم يكون موجود. سعر المكتب فارغ = غير متوفر في هذه الولاية."));
+  const hAll=h("input",{type:"number",min:"0",placeholder:"منزل"}),dAll=h("input",{type:"number",min:"0",placeholder:"مكتب"});
+  const ins={};
+  const tb=h("div",{});
+  rows.forEach(r=>{
+    const hi=h("input",{type:"number",min:"0",value:r.home}),di=h("input",{type:"number",min:"0",value:r.desk??"",placeholder:"—"});
+    ins[r.wilaya_code]=[hi,di];
+    tb.append(h("div",{class:"row",style:"margin-bottom:4px"},h("b",{style:"width:32px"},r.wilaya_code),h("span",{style:"flex:1"},""),h("div",{style:"width:90px"},hi),h("div",{style:"width:90px"},di)));
+  });
+  card.append(h("div",{class:"row",style:"margin-bottom:8px"},h("span",{class:"muted"},"تطبيق على الكل:"),h("div",{style:"width:90px"},hAll),h("div",{style:"width:90px"},dAll),h("button",{class:"b g",onclick:()=>{Object.values(ins).forEach(([a,b])=>{if(hAll.value!=="")a.value=hAll.value;if(dAll.value!=="")b.value=dAll.value})}},"طبّق")),
+    h("div",{class:"row muted",style:"margin-bottom:4px"},h("span",{style:"width:32px"},"رقم"),h("span",{style:"flex:1"}),h("span",{style:"width:90px"},"منزل"),h("span",{style:"width:90px"},"مكتب")),tb,
+    h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{
+      const out=[];
+      for(const [c,[a,b]] of Object.entries(ins)){
+        const hv=parseInt(a.value,10);if(isNaN(hv)||hv<0)return msg("سعر المنزل غير صالح للولاية "+c,true);
+        out.push({wilaya_code:+c,home:hv,desk:b.value===""?null:Math.max(0,parseInt(b.value,10)||0)});
+      }
+      try{await api("shipping_rates?on_conflict=wilaya_code",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(out)});msg("تم حفظ أسعار التوصيل")}catch(e){msg(e.message,true)}
+    }},"حفظ الأسعار"));
+  return card;
+}
+async function blockCard(){
+  const rows=await api("blocked_phones?select=*&order=phone");
+  const card=h("div",{class:"card"},h("b",{},"الأرقام المحظورة"));
+  const add=h("input",{placeholder:"رقم هاتف",dir:"ltr",style:"flex:1"});
+  card.append(h("div",{class:"row",style:"margin:8px 0"},add,h("button",{class:"b",onclick:async()=>{
+    const v=add.value.trim();if(!/^[0-9+ ]{8,20}$/.test(v))return msg("رقم غير صالح",true);
+    try{await api("blocked_phones?on_conflict=phone",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({phone:v})});msg("تم الحظر");showApp()}catch(e){msg(e.message,true)}
+  }},"حظر")));
+  if(!rows.length)card.append(h("div",{class:"muted"},"لا يوجد."));
+  rows.forEach(r=>card.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{dir:"ltr"},r.phone),h("span",{class:"muted"},r.reason||""),h("button",{class:"b g",onclick:async()=>{try{await api("blocked_phones?phone=eq."+encodeURIComponent(r.phone),{method:"DELETE",headers:{Prefer:"return=minimal"}});showApp()}catch(e){msg(e.message,true)}}},"فك الحظر"))));
+  return card;
 }
 
 if(token&&SB.on())showApp();else showLogin();

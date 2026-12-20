@@ -9,18 +9,20 @@ const CONFIG = {
   pixelId: "",                  // معرّف Meta Pixel (فارغ = غير مفعّل)
   supabaseUrl: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.url)||"",   // يجي من config.js (تعبّيه من /admin.html)
   supabaseKey: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.key)||"",   // المفتاح العام فقط
+  brandFr: "",                  // الاسم بالفرنسية
+  lowStock: 5,
   brand: "",                    // اسم المتجر: يتبدل من لوحة التحكم
   social: {}                    // روابط التواصل: تتعبى من لوحة التحكم
 };
 /* لوحة التحكم فقط: إذا config.js فارغ نستعمل الربط المحفوظ في متصفح المدير */
 if(window.IS_ADMIN&&!CONFIG.supabaseUrl){try{CONFIG.supabaseUrl=localStorage.getItem("sb_url")||"";CONFIG.supabaseKey=localStorage.getItem("sb_key")||""}catch(e){}}
 let PRODUCTS = [
-  {id:1,slug:"habba-baraka",name:"زيت حبة البركة",desc:"100 مل",cat:"زيوت",price:1200,old:1500,e:"🫙"},
-  {id:2,slug:"argan",name:"زيت الأركان",desc:"50 مل",cat:"زيوت",price:2200,e:"🌰"},
-  {id:3,slug:"honey",name:"عسل طبيعي",desc:"500 غ",cat:"غذاء",price:2800,old:3200,e:"🍯"},
-  {id:4,slug:"soap",name:"صابون طبيعي",desc:"قطعة",cat:"عناية",price:450,e:"🧼"},
-  {id:5,slug:"hand-cream",name:"كريم اليدين",desc:"75 مل",cat:"عناية",price:900,e:"🧴"},
-  {id:6,slug:"shampoo",name:"شامبو طبيعي",desc:"250 مل",cat:"عناية",price:1400,e:"🌿"}
+  {id:1,slug:"habba-baraka",name:"زيت حبة البركة",desc:"100 مل",cat:"زيوت",price:1200,old:1500,e:"🫙",nameFr:"Huile de nigelle",descFr:"100 ml",catFr:"Huiles"},
+  {id:2,slug:"argan",name:"زيت الأركان",desc:"50 مل",cat:"زيوت",price:2200,e:"🌰",nameFr:"Huile d'argan",descFr:"50 ml",catFr:"Huiles"},
+  {id:3,slug:"honey",name:"عسل طبيعي",desc:"500 غ",cat:"غذاء",price:2800,old:3200,e:"🍯",nameFr:"Miel naturel",descFr:"500 g",catFr:"Alimentation"},
+  {id:4,slug:"soap",name:"صابون طبيعي",desc:"قطعة",cat:"عناية",price:450,e:"🧼",nameFr:"Savon naturel",descFr:"1 pièce",catFr:"Soins"},
+  {id:5,slug:"hand-cream",name:"كريم اليدين",desc:"75 مل",cat:"عناية",price:900,e:"🧴",nameFr:"Crème pour les mains",descFr:"75 ml",catFr:"Soins"},
+  {id:6,slug:"shampoo",name:"شامبو طبيعي",desc:"250 مل",cat:"عناية",price:1400,e:"🌿",nameFr:"Shampooing naturel",descFr:"250 ml",catFr:"Soins"}
 ];
 /* ====== تتبع الزوار والمبيعات (يخدم برك إذا حطيت المعرّفات) ====== */
 let _tr=false;
@@ -44,6 +46,49 @@ function track(ev,data){
   try{if(window.gtag)gtag("event",ev==="AddToCart"?"add_to_cart":ev==="Purchase"?"purchase":ev,{value:data&&data.value,currency:"DZD"})}catch(e){}
 }
 
+
+/* ====== اللغة: العربية / الفرنسية (حسب lang في وسم html) ====== */
+const LANG=document.documentElement.lang==="fr"?"fr":"ar";
+const I18N={
+  ar:{waHello:"السلام عليكم، حاب نطلب: ",cur:"دج",all:"الكل",add:"أضف للسلة",soldOut:"نفذت الكمية",left:n=>"بقي "+n+" فقط",empty:"السلة فارغة",free:"مجاني",pickWilaya:"اختار الولاية",
+    shipCalc:"حسب الولاية",noOnline:"الدفع الإلكتروني غير مفعّل بعد. اختار الدفع عند الاستلام.",sending:"جاري تسجيل الطلب...",confirm:"تأكيد الطلب",
+    done:n=>"تم تسجيل طلبك"+(n?" رقم #"+n:"")+". اضغط موافق لتأكيده عبر واتساب.",home:"للمنزل",desk:"للمكتب",
+    waNew:"طلب جديد 🛒",waShip:"التوصيل",waTotal:"الإجمالي",waName:"الاسم",waPhone:"الهاتف",waWilaya:"الولاية",waAddr:"العنوان",waPay:"الدفع",
+    waDelivery:"نوع التوصيل",payCod:"عند الاستلام",payOnline:"إلكتروني",
+    waProduct:(n,d)=>"السلام عليكم، حاب نطلب: "+n+" ("+d+")",social:{instagram:"انستغرام",facebook:"فيسبوك",tiktok:"تيك توك"}},
+  fr:{waHello:"Bonjour, je souhaite commander : ",cur:"DA",all:"Tout",add:"Ajouter au panier",soldOut:"Épuisé",left:n=>"Plus que "+n,empty:"Panier vide",free:"Gratuit",pickWilaya:"Choisir la wilaya",
+    shipCalc:"selon la wilaya",noOnline:"Paiement en ligne non activé. Choisissez le paiement à la livraison.",sending:"Enregistrement...",confirm:"Confirmer la commande",
+    done:n=>"Commande"+(n?" n°"+n:"")+" enregistrée. Appuyez sur OK pour la confirmer sur WhatsApp.",home:"À domicile",desk:"Au bureau (point relais)",
+    waNew:"Nouvelle commande 🛒",waShip:"Livraison",waTotal:"Total",waName:"Nom",waPhone:"Téléphone",waWilaya:"Wilaya",waAddr:"Adresse",waPay:"Paiement",
+    waDelivery:"Type de livraison",payCod:"À la livraison",payOnline:"En ligne",
+    waProduct:(n,d)=>"Bonjour, je souhaite commander : "+n+" ("+d+")",social:{instagram:"Instagram",facebook:"Facebook",tiktok:"TikTok"}}
+};
+const T=(k,...a)=>{const v=I18N[LANG][k]!==undefined?I18N[LANG][k]:I18N.ar[k];return typeof v==="function"?v(...a):v};
+const pn=p=>LANG==="fr"&&p.nameFr?p.nameFr:p.name;
+const pd=p=>LANG==="fr"&&p.descFr?p.descFr:p.desc;
+const pc=p=>LANG==="fr"&&p.catFr?p.catFr:p.cat;
+const money=n=>Number(n).toLocaleString("fr-DZ")+" "+T("cur");
+const ERR_FR={"الاسم غير صالح":"Nom invalide","رقم الهاتف غير صالح":"Numéro de téléphone invalide","الولاية غير صالحة":"Wilaya invalide","العنوان غير صالح":"Adresse invalide","السلة فارغة":"Panier vide","منتج غير متوفر":"Produit indisponible","تعذر تسجيل الطلب. تواصل معنا عبر واتساب":"Impossible d'enregistrer la commande. Contactez-nous sur WhatsApp.","وصلت الحد الأقصى من الطلبات اليوم. تواصل معنا عبر واتساب":"Limite de commandes atteinte aujourd'hui. Contactez-nous sur WhatsApp.","الموقع مشغول حاليا. حاول بعد قليل أو تواصل معنا عبر واتساب":"Site très sollicité. Réessayez plus tard ou contactez-nous sur WhatsApp.","التوصيل للمكتب غير متوفر في هذه الولاية":"Livraison au bureau indisponible dans cette wilaya."};
+function errMsg(m){
+  if(LANG!=="fr")return m;
+  if(ERR_FR[m])return ERR_FR[m];
+  let x=m.match(/^نفذت الكمية: (.+)$/);if(x)return "Épuisé : "+x[1];
+  x=m.match(/^الكمية المتوفرة من (.+) هي (\d+)$/);if(x)return "Stock disponible pour "+x[1]+" : "+x[2];
+  return m;
+}
+/* التوصيل: أسعار الولايات تجي من قاعدة البيانات */
+let RATES={};
+const wilayaCode=w=>parseInt(String(w||""),10)||0;
+function shipFor(sub,wilaya,type){
+  if(!sub)return 0;
+  if(sub>=CONFIG.freeShippingFrom)return 0;
+  const r=RATES[wilayaCode(wilaya)];
+  if(!Object.keys(RATES).length)return CONFIG.shipping;     // بلا جدول: سعر موحد
+  if(!r)return null;                                         // ولاية ما اختارتش بعد
+  const v=type==="desk"?r.desk:r.home;
+  return v===undefined?null:v;                               // null = غير متوفر
+}
+
 /* ====== قاعدة البيانات (Supabase): المنتجات والطلبات ====== */
 const SB = {
   on(){return !!(CONFIG.supabaseUrl&&CONFIG.supabaseKey)},
@@ -65,6 +110,8 @@ function applySettings(rows){
   const m={};(rows||[]).forEach(x=>{m[x.key]=x.value});
   const num=v=>{const n=Number(v);return isFinite(n)&&String(v).trim()!==""?n:null};
   if(m.store_name&&m.store_name.length>=2&&m.store_name.length<=40&&!/[<>]/.test(m.store_name))CONFIG.brand=m.store_name;
+  if(m.store_name_fr&&m.store_name_fr.length>=2&&m.store_name_fr.length<=40&&!/[<>]/.test(m.store_name_fr))CONFIG.brandFr=m.store_name_fr;
+  if(num(m.low_stock_at)!==null)CONFIG.lowStock=num(m.low_stock_at);
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
   if(m.payment_link&&/^https:\/\//.test(m.payment_link))CONFIG.paymentLink=m.payment_link;
@@ -79,9 +126,10 @@ function loadRemote(){return _remote||(_remote=_load())}
 async function _load(){
   if(!SB.on()){initTracking();return false}
   try{
-    const [prods,sets]=await Promise.all([SB.get("products?active=eq.true&order=id"),SB.get("settings?select=key,value")]);
+    const [prods,sets,rates]=await Promise.all([SB.get("products?active=eq.true&order=id"),SB.get("settings?select=key,value"),SB.get("shipping_rates?select=*").catch(()=>[])]);
+    RATES={};(rates||[]).forEach(r=>{RATES[r.wilaya_code]={home:r.home,desk:r.desk}});
     if(Array.isArray(prods)&&prods.length){
-      PRODUCTS=prods.map(r=>({id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",inStock:r.in_stock!==false}));
+      PRODUCTS=prods.map(r=>({id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",stock:r.stock==null?null:r.stock,nameFr:r.name_fr||"",descFr:r.descr_fr||"",catFr:r.cat_fr||"",inStock:r.in_stock!==false&&(r.stock==null||r.stock>0)}));
     }
     applySettings(sets);
     return true;
@@ -89,9 +137,9 @@ async function _load(){
   finally{initTracking()}
 }
 /* اسم المتجر: نبدّلو في النصوص الظاهرة (الزواحف لي ما تشغّلش JS تشوف الاسم الثابت: tools/rebrand.py) */
-const DEFAULT_BRAND="متجر الطبيعة";
+const DEFAULT_BRAND=LANG==="fr"?"Boutique Nature":"متجر الطبيعة";
 function applyBrand(){
-  const b=CONFIG.brand;if(!b||b===DEFAULT_BRAND||window.NO_TRACK||!document.body)return;
+  const b=LANG==="fr"?CONFIG.brandFr:CONFIG.brand;if(!b||b===DEFAULT_BRAND||window.NO_TRACK||!document.body)return;
   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
   while((n=w.nextNode())){const t=n.parentNode.nodeName;if(t==="SCRIPT"||t==="STYLE")continue;if(n.nodeValue.includes(DEFAULT_BRAND))n.nodeValue=n.nodeValue.split(DEFAULT_BRAND).join(b)}
   document.title=document.title.split(DEFAULT_BRAND).join(b);
