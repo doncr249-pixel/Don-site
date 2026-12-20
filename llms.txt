@@ -1,0 +1,15 @@
+# متجر الطبيعة
+
+> متجر إلكتروني جزائري لمنتجات العناية الطبيعية. التوصيل لـ 58 ولاية، الدفع عند الاستلام، الأسعار بالدينار الجزائري (DZD).
+
+## المنتجات
+- [زيت حبة البركة (100 مل)](https://doncr249-pixel.github.io/Don-site/p/habba-baraka.html): 1 200 دج
+- [زيت الأركان (50 مل)](https://doncr249-pixel.github.io/Don-site/p/argan.html): 2 200 دج
+- [عسل طبيعي (500 غ)](https://doncr249-pixel.github.io/Don-site/p/honey.html): 2 800 دج
+- [صابون طبيعي (قطعة)](https://doncr249-pixel.github.io/Don-site/p/soap.html): 450 دج
+- [كريم اليدين (75 مل)](https://doncr249-pixel.github.io/Don-site/p/hand-cream.html): 900 دج
+- [شامبو طبيعي (250 مل)](https://doncr249-pixel.github.io/Don-site/p/shampoo.html): 1 400 دج
+
+## الصفحات
+- [الصفحة الرئيسية](https://doncr249-pixel.github.io/Don-site/): كل المنتجات، طريقة الطلب، أسئلة شائعة
+- [خريطة الموقع](https://doncr249-pixel.github.io/Don-site/sitemap.xml)
