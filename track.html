@@ -19,6 +19,8 @@ button{background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:11px;wid
 .tl li{padding:6px 0;color:#999}.tl li:before{content:"○ ";}
 .tl li.on{color:#1f6f5c;font-weight:bold}.tl li.on:before{content:"● ";}
 .bad{color:#a22;font-weight:bold}
+.ok{background:#e9f3ef;color:#164f41;padding:8px;border-radius:8px;margin-bottom:10px}
+.rv{margin-top:14px;border-top:1px solid #eee;padding-top:10px}.rv select,.rv textarea{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;margin:4px 0}
 </style>
 </head>
 <body>
@@ -33,16 +35,20 @@ button{background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:11px;wid
 <script src="site.js"></script>
 <script>
 const FR=LANG==="fr";
-const S=FR?{h:"📦 Suivre ma commande",l1:"Numéro de commande",l2:"Téléphone",go:"Suivre",nf:"Commande introuvable. Vérifiez le numéro et le téléphone.",off:"Suivi indisponible pour le moment.",st:{new:"Reçue",confirmed:"Confirmée",shipped:"Expédiée",delivered:"Livrée",cancelled:"Annulée",returned:"Retournée"},tr:"Code de suivi",tot:"Total",dl:{home:"Livraison à domicile",desk:"Livraison au bureau"}}
-:{h:"📦 تتبع طلبي",l1:"رقم الطلب",l2:"رقم الهاتف",go:"تتبع",nf:"الطلب غير موجود. تأكد من الرقم والهاتف.",off:"التتبع غير متاح حاليا.",st:{new:"تم استلام الطلب",confirmed:"تم التأكيد",shipped:"في الطريق",delivered:"تم التسليم",cancelled:"ملغى",returned:"مرتجع"},tr:"رقم التتبع",tot:"الإجمالي",dl:{home:"توصيل للمنزل",desk:"توصيل للمكتب"}};
+const S=FR?{h:"📦 Suivre ma commande",l1:"Numéro de commande",l2:"Téléphone",go:"Suivre",nf:"Commande introuvable. Vérifiez le numéro et le téléphone.",off:"Suivi indisponible pour le moment.",rl:"Trop de tentatives. Réessayez dans une heure.",paid:"✅ Paiement reçu. Merci !",unpaid:"Le paiement n’a pas abouti. Contactez-nous.",payst:{true:"Payé",false:"Paiement en attente"},rv:"Votre avis",rvSend:"Envoyer",rvDone:"Merci ! Votre avis sera publié après vérification.",rvPh:"Votre avis (facultatif)",st:{new:"Reçue",confirmed:"Confirmée",shipped:"Expédiée",delivered:"Livrée",cancelled:"Annulée",returned:"Retournée"},tr:"Code de suivi",tot:"Total",dl:{home:"Livraison à domicile",desk:"Livraison au bureau"}}
+:{h:"📦 تتبع طلبي",l1:"رقم الطلب",l2:"رقم الهاتف",go:"تتبع",nf:"الطلب غير موجود. تأكد من الرقم والهاتف.",off:"التتبع غير متاح حاليا.",rl:"محاولات كثيرة. حاول بعد ساعة.",paid:"✅ تم استلام الدفع. شكرا!",unpaid:"لم تكتمل عملية الدفع. تواصل معنا.",payst:{true:"مدفوع",false:"الدفع في الانتظار"},rv:"قيّم منتجاتك",rvSend:"إرسال",rvDone:"شكرا! سيظهر رأيك بعد المراجعة.",rvPh:"رأيك (اختياري)",st:{new:"تم استلام الطلب",confirmed:"تم التأكيد",shipped:"في الطريق",delivered:"تم التسليم",cancelled:"ملغى",returned:"مرتجع"},tr:"رقم التتبع",tot:"الإجمالي",dl:{home:"توصيل للمنزل",desk:"توصيل للمكتب"}};
 const $=i=>document.getElementById(i);
 $("h").textContent=S.h;$("l1").textContent=S.l1;$("l2").textContent=S.l2;$("go").textContent=S.go;
+const qs=new URLSearchParams(location.search);
+if(qs.get("o"))$("oid").value=qs.get("o").replace(/\D/g,"");
+if(qs.get("paid")){const d=document.createElement("div");d.className=qs.get("paid")==="1"?"ok":"err";d.textContent=qs.get("paid")==="1"?S.paid:S.unpaid;$("f").before(d)}
 const FLOW=["new","confirmed","shipped","delivered"];
 $("f").onsubmit=async e=>{
   e.preventDefault();const res=$("res");res.replaceChildren();
   const bad=t=>{const d=document.createElement("div");d.className="err";d.textContent=t;res.append(d)};
   if(!SB.on())return bad(S.off);
   let r;try{r=await SB.rpc("track_order",{p_id:parseInt($("oid").value,10),p_phone:$("ph").value.trim()})}catch(x){return bad(S.off)}
+  if(r&&r.error==="rate_limited")return bad(S.rl);
   if(!r)return bad(S.nf);
   const ul=document.createElement("ul");ul.className="tl";
   if(r.status==="cancelled"||r.status==="returned"){const li=document.createElement("li");li.className="bad";li.textContent=S.st[r.status];ul.append(li)}
@@ -52,6 +58,22 @@ $("f").onsubmit=async e=>{
   const items=(r.items||[]).map(i=>i.name+" × "+i.q).join(", ");
   info.textContent=items+" — "+S.tot+": "+money(r.total)+" — "+(S.dl[r.delivery]||"");
   res.append(info);
+  if(r.payment==="online"){const pp=document.createElement("div");pp.textContent=S.payst[!!r.paid];pp.style.marginTop="6px";res.append(pp)}
+  if(r.status==="delivered"){
+    const todo=(r.items||[]).filter(i=>i.id&&!(r.reviewed||[]).includes(i.id));
+    if(todo.length){
+      const box=document.createElement("div");box.className="rv";const h=document.createElement("b");h.textContent=S.rv;box.append(h);
+      todo.forEach(i=>{
+        const row=document.createElement("div");const nm=document.createElement("div");nm.textContent=i.name;
+        const sel=document.createElement("select");[5,4,3,2,1].forEach(n=>{const o=document.createElement("option");o.value=n;o.textContent="★".repeat(n);sel.append(o)});
+        const ta=document.createElement("textarea");ta.rows=2;ta.maxLength=500;ta.placeholder=S.rvPh;
+        const b=document.createElement("button");b.type="button";b.textContent=S.rvSend;
+        b.onclick=async()=>{try{await SB.rpc("submit_review",{p_order:r.id,p_phone:$("ph").value.trim(),p_product:i.id,p_rating:parseInt(sel.value,10),p_body:ta.value.trim()});row.textContent=S.rvDone}catch(e){alert(e.message)}};
+        row.append(nm,sel,ta,b);box.append(row);
+      });
+      res.append(box);
+    }
+  }
   if(r.tracking_code){const t=document.createElement("div");t.textContent=S.tr+": "+r.tracking_code;t.style.marginTop="6px";res.append(t)}
 };
 </script>

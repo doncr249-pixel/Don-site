@@ -323,3 +323,418 @@ where public.products.id = v.id and public.products.name_fr = '';
 
 select setval(pg_get_serial_sequence('public.products','id'),
               (select max(id) from public.products));
+-- ============================================================
+-- v3: مدراء، حدود الاستعمال، كوبونات، سلات متروكة، تقييمات، دفع إلكتروني، إشعارات
+-- ============================================================
+create extension if not exists pg_net;
+
+-- ---------- المدراء ----------
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  email text,
+  role text not null default 'staff' check (role in ('owner','staff')),
+  created_at timestamptz not null default now()
+);
+alter table public.admins enable row level security;
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admins where user_id = auth.uid()) $$;
+create or replace function public.is_owner() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admins where user_id = auth.uid() and role = 'owner') $$;
+revoke all on function public.is_admin(), public.is_owner() from public, anon;
+grant execute on function public.is_admin(), public.is_owner() to authenticated;
+
+-- أول مستخدم مسجّل دخول يصير "owner" إذا ما كاين حتى مدير
+create or replace function public.claim_admin() returns text
+language plpgsql security definer set search_path = public as $$
+declare em text;
+begin
+  if auth.uid() is null then raise exception 'غير مسموح'; end if;
+  lock table public.admins in share row exclusive mode;
+  if exists (select 1 from public.admins where user_id = auth.uid()) then
+    return (select role from public.admins where user_id = auth.uid());
+  end if;
+  if exists (select 1 from public.admins) then return null; end if;
+  select email into em from auth.users where id = auth.uid();
+  insert into public.admins(user_id, email, role) values (auth.uid(), em, 'owner');
+  return 'owner';
+end $$;
+revoke all on function public.claim_admin() from public, anon;
+grant execute on function public.claim_admin() to authenticated;
+
+create or replace function public.admin_add(p_email text, p_role text) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid;
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  if p_role not in ('owner','staff') then raise exception 'صلاحية غير صالحة'; end if;
+  select id into uid from auth.users where lower(email) = lower(trim(p_email));
+  if uid is null then raise exception 'ما كاين حتى مستخدم بهذا الإيميل. أنشئه أولا من Supabase ← Authentication ← Users'; end if;
+  insert into public.admins(user_id, email, role) values (uid, lower(trim(p_email)), p_role)
+  on conflict (user_id) do update set role = excluded.role;
+end $$;
+create or replace function public.admin_remove(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  if p_user = auth.uid() then raise exception 'ما تقدرش تحذف نفسك'; end if;
+  delete from public.admins where user_id = p_user;
+end $$;
+revoke all on function public.admin_add(text,text), public.admin_remove(uuid) from public, anon;
+grant execute on function public.admin_add(text,text), public.admin_remove(uuid) to authenticated;
+
+drop policy if exists "admins read" on public.admins;
+create policy "admins read" on public.admins for select to authenticated
+  using (user_id = auth.uid() or public.is_owner());
+
+-- ---------- جداول جديدة ----------
+alter table public.orders add column if not exists paid boolean not null default false;
+alter table public.orders add column if not exists paid_at timestamptz;
+alter table public.orders add column if not exists payment_ref text;
+alter table public.orders add column if not exists discount integer not null default 0;
+alter table public.orders add column if not exists coupon text;
+alter table public.orders add column if not exists ip text;
+
+create table if not exists public.rate_events (
+  id bigint generated always as identity primary key,
+  kind text not null, key text not null, ts timestamptz not null default now()
+);
+create index if not exists rate_events_idx on public.rate_events(kind, key, ts);
+alter table public.rate_events enable row level security;
+
+create table if not exists public.coupons (
+  code text primary key check (code = upper(code) and length(code) between 3 and 30),
+  kind text not null check (kind in ('percent','fixed')),
+  value integer not null check (value > 0),
+  min_total integer not null default 0,
+  max_uses integer,
+  used integer not null default 0,
+  active boolean not null default true,
+  expires_at timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.coupons enable row level security;
+
+create table if not exists public.carts (
+  phone text primary key,
+  name text,
+  items jsonb not null,
+  total integer not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.carts enable row level security;
+
+create table if not exists public.reviews (
+  id bigint generated always as identity primary key,
+  product_id bigint not null references public.products(id) on delete cascade,
+  order_id bigint not null,
+  name text not null,
+  rating integer not null check (rating between 1 and 5),
+  body text not null default '' check (length(body) <= 500),
+  approved boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (order_id, product_id)
+);
+alter table public.reviews enable row level security;
+
+-- ---------- الصلاحيات والسياسات (RLS) ----------
+drop policy if exists "admin products" on public.products;
+drop policy if exists "admin settings" on public.settings;
+drop policy if exists "admin orders" on public.orders;
+drop policy if exists "admin shipping" on public.shipping_rates;
+drop policy if exists "admin blocked" on public.blocked_phones;
+drop policy if exists "staff read products" on public.products;
+drop policy if exists "owner write products" on public.products;
+drop policy if exists "owner write settings" on public.settings;
+drop policy if exists "staff orders" on public.orders;
+drop policy if exists "owner write shipping" on public.shipping_rates;
+drop policy if exists "owner blocked" on public.blocked_phones;
+drop policy if exists "owner coupons" on public.coupons;
+drop policy if exists "staff carts" on public.carts;
+drop policy if exists "staff reviews" on public.reviews;
+drop policy if exists "public reviews" on public.reviews;
+
+create policy "staff read products" on public.products for select to authenticated using (public.is_admin());
+create policy "owner write products" on public.products for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "owner write settings" on public.settings for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "staff orders" on public.orders for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "owner write shipping" on public.shipping_rates for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "owner blocked" on public.blocked_phones for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "owner coupons" on public.coupons for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "staff carts" on public.carts for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "staff reviews" on public.reviews for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "public reviews" on public.reviews for select to anon using (approved);
+
+grant select on public.admins to authenticated;
+grant select, insert, update, delete on public.coupons, public.carts, public.reviews to authenticated;
+grant select (id, product_id, name, rating, body, created_at, approved) on public.reviews to anon;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on public.rate_events from anon, authenticated;
+-- دوال Edge Functions (service_role)
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+
+-- صور المنتجات: المالك فقط
+drop policy if exists "admin upload product images" on storage.objects;
+drop policy if exists "admin update product images" on storage.objects;
+drop policy if exists "admin delete product images" on storage.objects;
+create policy "admin upload product images" on storage.objects for insert to authenticated
+  with check (bucket_id = 'product-images' and public.is_owner());
+create policy "admin update product images" on storage.objects for update to authenticated
+  using (bucket_id = 'product-images' and public.is_owner());
+create policy "admin delete product images" on storage.objects for delete to authenticated
+  using (bucket_id = 'product-images' and public.is_owner());
+
+-- ---------- الأسرار: المالك فقط ----------
+create or replace function public.admin_set_private(p_key text, p_value text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  if p_key not in ('telegram_token','telegram_chat_id','chargily_key','turnstile_secret') then
+    raise exception 'مفتاح غير مسموح'; end if;
+  insert into public.private_settings(key, value) values (p_key, p_value)
+  on conflict (key) do update set value = excluded.value;
+end $$;
+revoke all on function public.admin_set_private(text, text) from public, anon;
+grant execute on function public.admin_set_private(text, text) to authenticated;
+
+-- يقول للأدمين أي أسرار مخزنة (بلا قراءة قيمها)
+create or replace function public.admin_private_status() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when public.is_owner() then
+    (select coalesce(jsonb_object_agg(key, true), '{}'::jsonb) from public.private_settings where value <> '')
+  else null end $$;
+revoke all on function public.admin_private_status() from public, anon;
+grant execute on function public.admin_private_status() to authenticated;
+
+-- ---------- أدوات الحماية ----------
+create or replace function public.client_ip() returns text
+language plpgsql stable as $$
+begin
+  return nullif(trim(split_part(coalesce(current_setting('request.headers', true)::json->>'x-forwarded-for', ''), ',', 1)), '');
+exception when others then return null;
+end $$;
+
+-- ---------- كوبون (معاينة فقط) ----------
+create or replace function public.check_coupon(p_code text, p_subtotal integer) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare c public.coupons%rowtype; d int; ip text := public.client_ip(); n int;
+begin
+  select count(*) into n from public.rate_events where kind = 'coupon' and key = coalesce(ip,'?') and ts > now() - interval '1 hour';
+  if n >= 30 then return jsonb_build_object('valid', false, 'error', 'rate_limited'); end if;
+  insert into public.rate_events(kind, key) values ('coupon', coalesce(ip,'?'));
+  select * into c from public.coupons where code = upper(trim(coalesce(p_code,'')));
+  if not found or not c.active or (c.expires_at is not null and c.expires_at < now())
+     or (c.max_uses is not null and c.used >= c.max_uses) or coalesce(p_subtotal,0) < c.min_total then
+    return jsonb_build_object('valid', false);
+  end if;
+  d := case c.kind when 'percent' then (coalesce(p_subtotal,0) * c.value) / 100 else c.value end;
+  return jsonb_build_object('valid', true, 'discount', least(d, coalesce(p_subtotal,0)), 'kind', c.kind, 'value', c.value);
+end $$;
+revoke all on function public.check_coupon(text,integer) from public;
+grant execute on function public.check_coupon(text,integer) to anon, authenticated;
+
+-- ---------- سلة متروكة ----------
+create or replace function public.save_cart(p_name text, p_phone text, p_items jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare it jsonb; pr public.products%rowtype; q int; lines jsonb := '[]'; tot int := 0; ip text := public.client_ip(); n int;
+begin
+  if coalesce(p_phone,'') !~ '^0[5-7][0-9]{8}$' or jsonb_typeof(p_items) <> 'array'
+     or jsonb_array_length(p_items) not between 1 and 30 then return; end if;
+  select count(*) into n from public.rate_events where kind = 'cart' and key = coalesce(ip,'?') and ts > now() - interval '1 hour';
+  if n >= 30 then return; end if;
+  insert into public.rate_events(kind, key) values ('cart', coalesce(ip,'?'));
+  for it in select value from jsonb_array_elements(p_items) loop
+    select * into pr from public.products where id = (it->>'id')::bigint and active;
+    if found then
+      q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
+      tot := tot + pr.price * q;
+      lines := lines || jsonb_build_object('id', pr.id, 'name', pr.name, 'q', q);
+    end if;
+  end loop;
+  if jsonb_array_length(lines) = 0 then return; end if;
+  insert into public.carts(phone, name, items, total, updated_at)
+  values (p_phone, left(trim(coalesce(p_name,'')), 100), lines, tot, now())
+  on conflict (phone) do update set name = excluded.name, items = excluded.items, total = excluded.total, updated_at = now();
+end $$;
+revoke all on function public.save_cart(text,text,jsonb) from public;
+grant execute on function public.save_cart(text,text,jsonb) to anon, authenticated;
+
+-- ---------- إنشاء طلب (نسخة v3) ----------
+drop function if exists public.create_order(text,text,text,text,text,jsonb,text);
+create or replace function public.create_order(
+  p_name text, p_phone text, p_wilaya text, p_address text,
+  p_payment text, p_items jsonb, p_delivery text default 'home',
+  p_coupon text default null, p_ip text default null
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  it jsonb; pr public.products%rowtype; rate public.shipping_rates%rowtype; cp public.coupons%rowtype;
+  q int; sub int := 0; disc int := 0; ship int; fee int; free_from int;
+  max_day int; max_hour int; max_ip int; cnt int; wil int;
+  lines jsonb := '[]'::jsonb; oid bigint; caller_ip text; svc boolean := coalesce(auth.role(),'') = 'service_role';
+begin
+  if not svc and coalesce((select value from public.settings where key = 'turnstile_site_key'), '') <> '' then
+    raise exception 'التحقق الأمني مطلوب. حدّث الصفحة وحاول من جديد'; end if;
+  caller_ip := case when svc then p_ip else public.client_ip() end;
+
+  if length(trim(coalesce(p_name,''))) < 2 or length(p_name) > 100 then raise exception 'الاسم غير صالح'; end if;
+  if coalesce(p_phone,'') !~ '^0[5-7][0-9]{8}$' then raise exception 'رقم الهاتف غير صالح'; end if;
+  if length(trim(coalesce(p_wilaya,''))) < 1 or length(p_wilaya) > 60 then raise exception 'الولاية غير صالحة'; end if;
+  if length(trim(coalesce(p_address,''))) < 3 or length(p_address) > 300 then raise exception 'العنوان غير صالح'; end if;
+  if coalesce(p_payment,'') not in ('cod','online') then raise exception 'طريقة الدفع غير صالحة'; end if;
+  if coalesce(p_delivery,'') not in ('home','desk') then raise exception 'طريقة التوصيل غير صالحة'; end if;
+  if jsonb_typeof(p_items) <> 'array' or not (jsonb_array_length(p_items) between 1 and 30) then
+    raise exception 'السلة فارغة'; end if;
+
+  if exists (select 1 from public.blocked_phones where phone = p_phone) then
+    raise exception 'تعذر تسجيل الطلب. تواصل معنا عبر واتساب'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_day'), 3) into max_day;
+  select count(*) into cnt from public.orders
+    where phone = p_phone and created_at > now() - interval '24 hours' and status <> 'cancelled';
+  if cnt >= max_day then raise exception 'وصلت الحد الأقصى من الطلبات اليوم. تواصل معنا عبر واتساب'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_hour'), 100) into max_hour;
+  select count(*) into cnt from public.orders where created_at > now() - interval '1 hour';
+  if cnt >= max_hour then raise exception 'الموقع مشغول حاليا. حاول بعد قليل أو تواصل معنا عبر واتساب'; end if;
+  if caller_ip is not null then
+    select coalesce((select value::int from public.settings where key = 'max_orders_per_ip_hour'), 10) into max_ip;
+    select count(*) into cnt from public.orders
+      where ip = caller_ip and created_at > now() - interval '1 hour' and status <> 'cancelled';
+    if cnt >= max_ip then raise exception 'عدد كبير من الطلبات من نفس الاتصال. حاول لاحقا أو تواصل معنا عبر واتساب'; end if;
+  end if;
+
+  begin wil := split_part(p_wilaya, ' - ', 1)::int; exception when others then wil := null; end;
+  if wil is null or wil not between 1 and 58 then raise exception 'الولاية غير صالحة'; end if;
+
+  for it in select value from jsonb_array_elements(p_items) loop
+    select * into pr from public.products where id = (it->>'id')::bigint and active for update;
+    if not found then raise exception 'منتج غير متوفر'; end if;
+    if not pr.in_stock then raise exception 'نفذت الكمية: %', pr.name; end if;
+    q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
+    if pr.stock is not null then
+      if pr.stock < q then raise exception 'الكمية المتوفرة من % هي %', pr.name, pr.stock; end if;
+      update public.products set stock = stock - q where id = pr.id;
+    end if;
+    sub := sub + pr.price * q;
+    lines := lines || jsonb_build_object('id', pr.id, 'name', pr.name, 'price', pr.price, 'q', q);
+  end loop;
+
+  if coalesce(trim(p_coupon),'') <> '' then
+    select * into cp from public.coupons where code = upper(trim(p_coupon)) for update;
+    if not found or not cp.active or (cp.expires_at is not null and cp.expires_at < now())
+       or (cp.max_uses is not null and cp.used >= cp.max_uses) or sub < cp.min_total then
+      raise exception 'كود الخصم غير صالح'; end if;
+    disc := least(sub, case cp.kind when 'percent' then (sub * cp.value) / 100 else cp.value end);
+    update public.coupons set used = used + 1 where code = cp.code;
+  end if;
+
+  select coalesce((select value::int from public.settings where key = 'shipping_fee'), 600) into fee;
+  select coalesce((select value::int from public.settings where key = 'free_shipping_from'), 8000) into free_from;
+  select * into rate from public.shipping_rates where wilaya_code = wil;
+  if found then
+    ship := case p_delivery when 'desk' then rate.desk else rate.home end;
+    if ship is null then raise exception 'التوصيل للمكتب غير متوفر في هذه الولاية'; end if;
+  else ship := fee; end if;
+  if sub - disc >= free_from then ship := 0; end if;
+
+  insert into public.orders(name, phone, wilaya, address, payment, items, subtotal, shipping, total, delivery, discount, coupon, ip)
+  values (trim(p_name), p_phone, trim(p_wilaya), trim(p_address), p_payment, lines, sub, ship, sub - disc + ship, p_delivery,
+          disc, nullif(upper(trim(coalesce(p_coupon,''))),''), caller_ip)
+  returning id into oid;
+  delete from public.carts where phone = p_phone;
+  return jsonb_build_object('id', oid, 'subtotal', sub, 'discount', disc, 'shipping', ship, 'total', sub - disc + ship);
+end $$;
+revoke all on function public.create_order(text,text,text,text,text,jsonb,text,text,text) from public;
+grant execute on function public.create_order(text,text,text,text,text,jsonb,text,text,text) to anon, authenticated, service_role;
+
+-- ---------- تتبع الطلب مع حد للمحاولات + قائمة المنتجات المقيَّمة ----------
+drop function if exists public.track_order(bigint, text);
+create or replace function public.track_order(p_id bigint, p_phone text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o public.orders%rowtype; ip text := coalesce(public.client_ip(), '?'); n1 int; n2 int;
+begin
+  select count(*) into n1 from public.rate_events where kind = 'track_fail' and key = ip and ts > now() - interval '1 hour';
+  select count(*) into n2 from public.rate_events where kind = 'track_fail' and key = 'id:' || p_id and ts > now() - interval '1 hour';
+  if n1 >= 8 or n2 >= 8 then return jsonb_build_object('error', 'rate_limited'); end if;
+  select * into o from public.orders where id = p_id and phone = p_phone;
+  if not found then
+    insert into public.rate_events(kind, key) values ('track_fail', ip), ('track_fail', 'id:' || p_id);
+    delete from public.rate_events where ts < now() - interval '1 day';
+    return null;
+  end if;
+  return jsonb_build_object(
+    'id', o.id, 'status', o.status, 'created_at', o.created_at, 'total', o.total,
+    'delivery', o.delivery, 'tracking_code', o.tracking_code, 'paid', o.paid, 'payment', o.payment,
+    'items', (select coalesce(jsonb_agg(jsonb_build_object('id', (x->>'id')::bigint, 'name', x->>'name', 'q', (x->>'q')::int)), '[]'::jsonb)
+              from jsonb_array_elements(o.items) x),
+    'reviewed', (select coalesce(jsonb_agg(product_id), '[]'::jsonb) from public.reviews where order_id = o.id));
+end $$;
+revoke all on function public.track_order(bigint, text) from public;
+grant execute on function public.track_order(bigint, text) to anon, authenticated;
+
+-- ---------- تقييم (بعد التسليم فقط) ----------
+create or replace function public.submit_review(p_order bigint, p_phone text, p_product bigint, p_rating int, p_body text) returns void
+language plpgsql security definer set search_path = public as $$
+declare o public.orders%rowtype; ip text := coalesce(public.client_ip(), '?'); n int;
+begin
+  select count(*) into n from public.rate_events where kind = 'review' and key = ip and ts > now() - interval '1 hour';
+  if n >= 10 then raise exception 'حاول لاحقا'; end if;
+  insert into public.rate_events(kind, key) values ('review', ip);
+  select * into o from public.orders where id = p_order and phone = p_phone and status = 'delivered';
+  if not found then raise exception 'لا يمكن التقييم إلا بعد استلام الطلب'; end if;
+  if not exists (select 1 from jsonb_array_elements(o.items) x where (x->>'id')::bigint = p_product) then
+    raise exception 'هذا المنتج ليس في الطلب'; end if;
+  if p_rating not between 1 and 5 then raise exception 'التقييم غير صالح'; end if;
+  if exists (select 1 from public.reviews where order_id = p_order and product_id = p_product) then
+    raise exception 'قيّمت هذا المنتج من قبل'; end if;
+  insert into public.reviews(product_id, order_id, name, rating, body)
+  values (p_product, p_order, left(split_part(trim(o.name), ' ', 1), 30), p_rating, left(coalesce(p_body,''), 500));
+end $$;
+revoke all on function public.submit_review(bigint,text,bigint,int,text) from public;
+grant execute on function public.submit_review(bigint,text,bigint,int,text) to anon, authenticated;
+
+-- ---------- إشعار تلغرام (طلب جديد + دفع مؤكد) ----------
+create or replace function public.tg_send(txt text) returns void
+language plpgsql security definer set search_path = public as $$
+declare tok text; chat text;
+begin
+  select value into tok from public.private_settings where key = 'telegram_token';
+  select value into chat from public.private_settings where key = 'telegram_chat_id';
+  if coalesce(tok,'') = '' or coalesce(chat,'') = '' then return; end if;
+  perform net.http_post(url := 'https://api.telegram.org/bot' || tok || '/sendMessage',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := jsonb_build_object('chat_id', chat, 'text', txt));
+exception when others then null;
+end $$;
+revoke all on function public.tg_send(text) from public, anon, authenticated;
+
+create or replace function public.notify_order() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.tg_send(format(E'🛒 طلب جديد #%s\nالاسم: %s\nالهاتف: %s\nالولاية: %s\nالتوصيل: %s\nالمجموع: %s دج%s\nالدفع: %s',
+      new.id, new.name, new.phone, new.wilaya, case new.delivery when 'desk' then 'مكتب' else 'منزل' end, new.total,
+      case when new.discount > 0 then ' (خصم ' || new.discount || ')' else '' end,
+      case new.payment when 'cod' then 'عند الاستلام' else 'إلكتروني (في الانتظار)' end));
+  elsif new.paid and not old.paid then
+    perform public.tg_send(format(E'💳 تم دفع الطلب #%s إلكترونيا: %s دج', new.id, new.total));
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+revoke all on function public.notify_order() from public, anon, authenticated;
+drop trigger if exists trg_notify_order on public.orders;
+create trigger trg_notify_order after insert on public.orders for each row execute function public.notify_order();
+drop trigger if exists trg_notify_paid on public.orders;
+create trigger trg_notify_paid after update of paid on public.orders for each row execute function public.notify_order();
+
+-- ---------- بيانات افتراضية ----------
+insert into public.settings(key, value) values ('max_orders_per_ip_hour','10') on conflict (key) do nothing;
+
+-- أول مستخدم موجود يصير مالكا (لمن أنشأ حسابه قبل هذا التحديث)
+insert into public.admins(user_id, email, role)
+select id, email, 'owner' from auth.users order by created_at limit 1
+on conflict (user_id) do nothing;

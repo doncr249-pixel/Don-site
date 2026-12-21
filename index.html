@@ -90,6 +90,10 @@ footer a{color:var(--accent)}
 .pb h3 a{text-decoration:none;color:inherit}
 .wafloat{position:fixed;left:14px;bottom:14px;z-index:30;background:#25d366;color:#fff;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.7rem;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.3)}
 .empty{text-align:center;color:var(--muted);padding:30px 0}
+.fsw{font-size:.85rem;margin-bottom:6px}.fsb{height:6px;background:#e5ece9;border-radius:4px;margin-top:3px;overflow:hidden}.fsb i{display:block;height:100%;background:var(--main)}
+.cpn{display:flex;gap:6px;margin:6px 0}.cpn input{flex:1;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit}.cpn button{background:#e8a33d;border:0;border-radius:8px;padding:0 14px}
+.cpm{font-size:.8rem;min-height:1em;margin-bottom:4px}.ups{padding:0 14px 8px}.ush{font-size:.85rem;color:var(--muted);margin:6px 0}
+.usr{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem;padding:4px 0}.usr button{background:var(--main);color:#fff;border:0;border-radius:50%;width:28px;height:28px}
 </style>
 </head>
 <body>
@@ -159,8 +163,13 @@ footer a{color:var(--accent)}
 <aside class="drawer" id="drawer" aria-label="السلة">
   <div class="dh"><b>🛒 سلتك</b><button class="x" id="closeCart" aria-label="إغلاق">×</button></div>
   <div class="db" id="cartBody"></div>
+  <div id="upsell" class="ups"></div>
   <div class="df">
+    <div id="fsBar" class="fsw" style="display:none"></div>
+    <div class="cpn"><input id="coupon" autocomplete="off" maxlength="30" dir="ltr"><button type="button" id="couponBtn"></button></div>
+    <div id="cpMsg" class="cpm"></div>
     <div class="row"><span>المجموع</span><span id="sub">0 دج</span></div>
+    <div class="row" id="discRow" style="display:none"><span id="discLbl"></span><span id="disc"></span></div>
     <div class="row"><span>التوصيل</span><span id="ship">0 دج</span></div>
     <div class="row tot"><span>الإجمالي</span><span id="total">0 دج</span></div>
     <button class="full" id="checkout">إتمام الطلب</button>
@@ -191,7 +200,9 @@ footer a{color:var(--accent)}
       <label><input type="radio" name="pay" value="online"><span>💳 بطاقة ذهبية / CIB</span></label>
     </div>
     <input id="website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-    <div class="row" style="margin-top:14px"><span>التوصيل</span><span id="mShip"></span></div>
+    <div class="row" id="mDiscRow" style="display:none;margin-top:14px"><span id="mDiscLbl"></span><span id="mDisc"></span></div>
+    <div class="row" style="margin-top:6px"><span>التوصيل</span><span id="mShip"></span></div>
+    <div id="tsBox" style="display:none;margin-top:10px"></div>
     <div class="row tot"><span>الإجمالي</span><span id="mTotal"></span></div>
     <button class="full" type="submit">تأكيد الطلب</button>
   </form>
@@ -219,6 +230,8 @@ function applyContact(){
   if(so.lastChild)so.removeChild(so.lastChild);
 }
 applyContact();
+function setLabels(){$("coupon").placeholder=T("coupon");$("couponBtn").textContent=T("couponApply");$("discLbl").textContent=T("discount");$("mDiscLbl").textContent=T("discount")}
+setLabels();
 
 function fillWilayas(){
   const cur=$("wilaya").value;
@@ -228,6 +241,7 @@ function fillWilayas(){
 fillWilayas();
 
 let cat="__all";
+let coupon=null,tsToken="",tsId=null,tsLoaded=false;
 function renderFilters(){
   const cats=[...new Set(PRODUCTS.map(pc))];
   $("filters").innerHTML="";
@@ -241,7 +255,7 @@ function renderGrid(){
     d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${money(p.price)}${p.old?`<span class="old">${money(p.old)}</span>`:""}</div><button class="add"></button></div>`;
     d.querySelector(".pic").href="p/"+p.slug+".html";
     {const a=document.createElement("a");a.href="p/"+p.slug+".html";a.textContent=pn(p);d.querySelector("h3").appendChild(a)}
-    if(p.img){const im=document.createElement("img");im.src=p.img;im.alt=pn(p);im.loading="lazy";im.style.cssText="width:100%;height:100%;object-fit:cover";const pcx=d.querySelector(".pic");pcx.textContent="";pcx.style.padding="0";pcx.style.overflow="hidden";pcx.append(im)}
+    if(p.img){const im=document.createElement("img");im.src=thumb(p.img);im.onerror=()=>{im.onerror=null;im.src=p.img};im.alt=pn(p);im.loading="lazy";im.style.cssText="width:100%;height:100%;object-fit:cover";const pcx=d.querySelector(".pic");pcx.textContent="";pcx.style.padding="0";pcx.style.overflow="hidden";pcx.append(im)}
     d.querySelector("small").textContent=pd(p);
     if(p.stock!=null&&p.stock>0&&p.stock<=CONFIG.lowStock){const l=document.createElement("small");l.style.color="#b33";l.textContent=T("left",p.stock);d.querySelector(".price").before(l)}
     const ab=d.querySelector(".add");ab.textContent=T("add");
@@ -258,8 +272,9 @@ function change(id,d){const i=cart.find(x=>x.id===id);if(!i)return;const p=P(id)
 const curDelivery=()=>{const r=document.querySelector('input[name="dlv"]:checked');return r?r.value:"home"};
 function totals(){
   const sub=cart.reduce((s,i)=>s+P(i.id).price*i.q,0);
-  const ship=shipFor(sub,$("wilaya").value,curDelivery());
-  return{sub,ship,total:sub+(ship||0)};
+  const disc=coupon?Math.min(coupon.discount,sub):0;
+  const ship=shipFor(sub-disc,$("wilaya").value,curDelivery());
+  return{sub,disc,ship,total:sub-disc+(ship||0)};
 }
 const shipText=t=>!t.sub?"-":(t.ship===null?T("shipCalc"):(t.ship===0?T("free"):money(t.ship)));
 function renderDelivery(){
@@ -274,11 +289,14 @@ function renderDelivery(){
   deskL.style.display=deskOk?"":"none";
   if(!deskOk&&curDelivery()==="desk")document.querySelector('input[name="dlv"][value="home"]').checked=true;
 }
-function refreshModal(){renderDelivery();const t=totals();$("mShip").textContent=shipText(t);$("mTotal").textContent=money(t.total)}
+function refreshModal(){renderDelivery();const t=totals();$("mShip").textContent=shipText(t);$("mTotal").textContent=money(t.total);
+  $("mDiscRow").style.display=t.disc?"":"none";$("mDisc").textContent="-"+money(t.disc)}
 function update(){
   save();const t=totals();
   $("count").textContent=cart.reduce((s,i)=>s+i.q,0);
   $("sub").textContent=money(t.sub);$("ship").textContent=shipText(t);$("total").textContent=money(t.total);
+  $("discRow").style.display=t.disc?"":"none";$("disc").textContent="-"+money(t.disc);
+  renderFsBar(t);renderUpsell();revalidateCoupon();
   const b=$("cartBody");b.innerHTML="";
   if(!cart.length){b.innerHTML='<div class="empty">'+T("empty")+'</div>';return}
   cart.forEach(i=>{const p=P(i.id);const d=document.createElement("div");d.className="item";
@@ -287,10 +305,66 @@ function update(){
     const [plus,minus]=d.querySelectorAll(".qty button");plus.onclick=()=>change(i.id,1);minus.onclick=()=>change(i.id,-1);
     b.appendChild(d)});
 }
+function renderFsBar(t){
+  const f=CONFIG.freeShippingFrom,box=$("fsBar");
+  if(!f||!t.sub){box.style.display="none";return}
+  const net=t.sub-t.disc;box.style.display="";
+  box.replaceChildren();
+  const txt=document.createElement("div");txt.textContent=net>=f?T("fsDone"):T("fsBar",money(f-net));
+  const bar=document.createElement("div");bar.className="fsb";const fill=document.createElement("i");fill.style.width=Math.min(100,Math.round(net*100/f))+"%";bar.append(fill);
+  box.append(txt,bar);
+}
+function renderUpsell(){
+  const box=$("upsell");box.replaceChildren();
+  if(!cart.length)return;
+  const others=PRODUCTS.filter(p=>p.inStock!==false&&!cart.some(i=>i.id===p.id)).slice(0,2);
+  if(!others.length)return;
+  const h=document.createElement("div");h.className="ush";h.textContent=T("upsell");box.append(h);
+  others.forEach(p=>{
+    const r=document.createElement("div");r.className="usr";
+    const n=document.createElement("span");n.textContent=p.e+" "+pn(p)+" · "+money(p.price);
+    const b=document.createElement("button");b.type="button";b.textContent="+";b.setAttribute("aria-label",T("add"));b.onclick=()=>add(p.id);
+    r.append(n,b);box.append(r);
+  });
+}
+let _cpTimer=null;
+function setCpMsg(t,bad){const m=$("cpMsg");m.textContent=t||"";m.style.color=bad?"#a22":"#1f6f5c"}
+async function applyCoupon(code,quiet){
+  const sub=cart.reduce((s,i)=>s+P(i.id).price*i.q,0);
+  if(!code||!SB.on()||!sub){coupon=null;if(!quiet)setCpMsg("");return}
+  try{
+    const r=await SB.rpc("check_coupon",{p_code:code,p_subtotal:sub});
+    if(r&&r.valid){coupon={code:code.toUpperCase(),discount:r.discount};setCpMsg(T("couponOk",money(r.discount)))}
+    else{coupon=null;setCpMsg(T("couponBad"),true)}
+  }catch(e){coupon=null;setCpMsg(T("couponBad"),true)}
+}
+function revalidateCoupon(){
+  if(!coupon)return;
+  clearTimeout(_cpTimer);
+  _cpTimer=setTimeout(async()=>{const c=coupon&&coupon.code;const before=coupon&&coupon.discount;await applyCoupon(c,true);if((coupon&&coupon.discount)!==before){save();const t=totals();$("sub").textContent=money(t.sub);$("ship").textContent=shipText(t);$("total").textContent=money(t.total);$("discRow").style.display=t.disc?"":"none";$("disc").textContent="-"+money(t.disc);refreshModal()}},400);
+}
+$("couponBtn").onclick=async()=>{await applyCoupon($("coupon").value.trim());update();refreshModal()};
+function loadTurnstile(){
+  if(!CONFIG.turnstileKey){$("tsBox").style.display="none";return}
+  $("tsBox").style.display="";
+  const draw=()=>{if(tsId!==null){try{turnstile.reset(tsId)}catch(e){}tsToken="";return}
+    tsId=turnstile.render("#tsBox",{sitekey:CONFIG.turnstileKey,callback:t=>{tsToken=t},"expired-callback":()=>{tsToken=""},"error-callback":()=>{tsToken=""}})};
+  if(window.turnstile){draw();return}
+  if(tsLoaded)return;tsLoaded=true;
+  const sc=document.createElement("script");sc.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";sc.async=true;sc.onload=draw;document.head.append(sc);
+}
+let _saved="";
+function saveAbandoned(){
+  const ph=$("phone").value.trim();
+  if(!SB.on()||!/^0[5-7][0-9]{8}$/.test(ph)||!cart.length)return;
+  const k=ph+JSON.stringify(cart);if(k===_saved)return;_saved=k;
+  SB.rpc("save_cart",{p_name:$("name").value.trim(),p_phone:ph,p_items:cart.map(i=>({id:i.id,q:i.q}))}).catch(()=>{});
+}
+$("phone").onchange=saveAbandoned;$("name").onchange=saveAbandoned;
 function openCart(){$("drawer").classList.add("show");$("ov").classList.add("show")}
 function closeAll(){$("drawer").classList.remove("show");$("ov").classList.remove("show");$("modal").classList.remove("show")}
 $("openCart").onclick=openCart;$("closeCart").onclick=closeAll;$("ov").onclick=closeAll;$("closeModal").onclick=()=>$("modal").classList.remove("show");
-$("checkout").onclick=()=>{if(!cart.length)return alert(T("empty"));refreshModal();$("modal").classList.add("show")};
+$("checkout").onclick=()=>{if(!cart.length)return alert(T("empty"));refreshModal();$("modal").classList.add("show");loadTurnstile();saveAbandoned()};
 $("wilaya").onchange=()=>{refreshModal();update()};
 document.querySelectorAll('input[name="dlv"]').forEach(r=>r.onchange=()=>{refreshModal();update()});
 
@@ -299,17 +373,20 @@ $("form").onsubmit=async e=>{
   const btn=e.target.querySelector('button[type=submit]');
   const pay=document.querySelector('input[name="pay"]:checked').value;
   const dlv=curDelivery();
-  if(pay==="online"&&!CONFIG.paymentLink){return alert(T("noOnline"))}
+  if(pay==="online"&&!CONFIG.paymentLink&&CONFIG.onlinePay!=="chargily"){return alert(T("noOnline"))}
+  if(CONFIG.turnstileKey&&!tsToken){return alert(errMsg("التحقق الأمني مطلوب"))}
   if($("website").value){cart=[];update();closeAll();$("form").reset();return}   // فخ للروبوتات
   let t=totals();let orderNo="";
   if(t.ship===null){return alert(errMsg("التوصيل للمكتب غير متوفر في هذه الولاية"))}
   if(SB.on()){
     btn.disabled=true;btn.textContent=T("sending");
     try{
-      const r=await SB.rpc("create_order",{p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q})),p_delivery:Object.keys(RATES).length?dlv:"home"});
-      orderNo=r.id;t={sub:r.subtotal,ship:r.shipping,total:r.total};
+      const args={p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q})),p_delivery:Object.keys(RATES).length?dlv:"home",p_coupon:coupon?coupon.code:null};
+      const r=CONFIG.turnstileKey?await SB.fn("order",{...args,token:tsToken}):await SB.rpc("create_order",args);
+      orderNo=r.id;t={sub:r.subtotal,disc:r.discount||0,ship:r.shipping,total:r.total};
     }catch(err){
       btn.disabled=false;btn.textContent=T("confirm");
+      if(CONFIG.turnstileKey&&window.turnstile&&tsId!==null){try{turnstile.reset(tsId)}catch(e){}tsToken=""}
       if(err.status&&err.status<500){return alert(errMsg(err.message))}  // خطأ في المعطيات: نوقف
       // مشكل في الشبكة أو السيرفر: نكمل بواتساب باش ما يضيعش الطلب
     }
@@ -317,11 +394,20 @@ $("form").onsubmit=async e=>{
   }
   const lines=cart.map(i=>`• ${pn(P(i.id))} × ${i.q} = ${money(P(i.id).price*i.q)}`).join("\n");
   const dl=Object.keys(RATES).length?`\n${T("waDelivery")}: ${dlv==="desk"?T("desk"):T("home")}`:"";
-  const msg=`${T("waNew")}${orderNo?" #"+orderNo:""}\n${lines}\n${T("waShip")}: ${t.ship?money(t.ship):T("free")}${dl}\n${T("waTotal")}: ${money(t.total)}\n\n${T("waName")}: ${$("name").value}\n${T("waPhone")}: ${$("phone").value}\n${T("waWilaya")}: ${$("wilaya").value}\n${T("waAddr")}: ${$("addr").value}\n${T("waPay")}: ${pay==="cod"?T("payCod"):T("payOnline")}`;
+  const dsc=t.disc?`${T("discount")}: -${money(t.disc)}\n`:"";
+  const msg=`${T("waNew")}${orderNo?" #"+orderNo:""}\n${lines}\n${dsc}${T("waShip")}: ${t.ship?money(t.ship):T("free")}${dl}\n${T("waTotal")}: ${money(t.total)}\n\n${T("waName")}: ${$("name").value}\n${T("waPhone")}: ${$("phone").value}\n${T("waWilaya")}: ${$("wilaya").value}\n${T("waAddr")}: ${$("addr").value}\n${T("waPay")}: ${pay==="cod"?T("payCod"):T("payOnline")}`;
   const wa="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg);
   track("Purchase",{value:t.total,currency:"DZD"});
-  cart=[];update();closeAll();$("form").reset();
-  if(pay==="online"){
+  const phoneVal=$("phone").value.trim();
+  cart=[];coupon=null;setCpMsg("");$("coupon").value="";update();closeAll();$("form").reset();
+  if(pay==="online"&&CONFIG.onlinePay==="chargily"&&orderNo){
+    try{
+      alert(T("paying"));
+      const r=await SB.fn("pay-create",{order_id:orderNo,phone:phoneVal,return_url:location.href.split("#")[0].replace(/[^/]*$/,"")+"track.html",locale:LANG});
+      location.href=r.checkout_url;return;
+    }catch(e){alert(T("payFail"));location.href=wa;return}
+  }
+  if(pay==="online"&&CONFIG.paymentLink){
     if(!orderNo)window.open(wa,"_blank");
     location.href=CONFIG.paymentLink;
   }else if(SB.on()){

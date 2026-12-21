@@ -10,7 +10,7 @@ const CONFIG = {
   supabaseUrl: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.url)||"",   // يجي من config.js (تعبّيه من /admin.html)
   supabaseKey: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.key)||"",   // المفتاح العام فقط
   brandFr: "",                  // الاسم بالفرنسية
-  lowStock: 5,
+  turnstileKey:"",onlinePay:"",lowStock: 5,
   brand: "",                    // اسم المتجر: يتبدل من لوحة التحكم
   social: {}                    // روابط التواصل: تتعبى من لوحة التحكم
 };
@@ -54,13 +54,13 @@ const I18N={
     shipCalc:"حسب الولاية",noOnline:"الدفع الإلكتروني غير مفعّل بعد. اختار الدفع عند الاستلام.",sending:"جاري تسجيل الطلب...",confirm:"تأكيد الطلب",
     done:n=>"تم تسجيل طلبك"+(n?" رقم #"+n:"")+". اضغط موافق لتأكيده عبر واتساب.",home:"للمنزل",desk:"للمكتب",
     waNew:"طلب جديد 🛒",waShip:"التوصيل",waTotal:"الإجمالي",waName:"الاسم",waPhone:"الهاتف",waWilaya:"الولاية",waAddr:"العنوان",waPay:"الدفع",
-    waDelivery:"نوع التوصيل",payCod:"عند الاستلام",payOnline:"إلكتروني",
+    waDelivery:"نوع التوصيل",coupon:"كود الخصم",couponApply:"تطبيق",couponBad:"كود غير صالح أو منتهي",couponOk:d=>"تم الخصم: -"+d,discount:"الخصم",fsBar:n=>"بقي "+n+" للتوصيل المجاني",fsDone:"🎉 التوصيل مجاني",upsell:"قد يعجبك أيضا",reviews:"آراء الزبائن",noReviews:"لا توجد آراء بعد",paying:"جاري تحويلك لصفحة الدفع...",payFail:"تعذر فتح صفحة الدفع. سنكمل الطلب عبر واتساب.",payCod:"عند الاستلام",payOnline:"إلكتروني",
     waProduct:(n,d)=>"السلام عليكم، حاب نطلب: "+n+" ("+d+")",social:{instagram:"انستغرام",facebook:"فيسبوك",tiktok:"تيك توك"}},
   fr:{waHello:"Bonjour, je souhaite commander : ",cur:"DA",all:"Tout",add:"Ajouter au panier",soldOut:"Épuisé",left:n=>"Plus que "+n,empty:"Panier vide",free:"Gratuit",pickWilaya:"Choisir la wilaya",
     shipCalc:"selon la wilaya",noOnline:"Paiement en ligne non activé. Choisissez le paiement à la livraison.",sending:"Enregistrement...",confirm:"Confirmer la commande",
     done:n=>"Commande"+(n?" n°"+n:"")+" enregistrée. Appuyez sur OK pour la confirmer sur WhatsApp.",home:"À domicile",desk:"Au bureau (point relais)",
     waNew:"Nouvelle commande 🛒",waShip:"Livraison",waTotal:"Total",waName:"Nom",waPhone:"Téléphone",waWilaya:"Wilaya",waAddr:"Adresse",waPay:"Paiement",
-    waDelivery:"Type de livraison",payCod:"À la livraison",payOnline:"En ligne",
+    waDelivery:"Type de livraison",coupon:"Code promo",couponApply:"Appliquer",couponBad:"Code invalide ou expiré",couponOk:d=>"Réduction : -"+d,discount:"Réduction",fsBar:n=>"Plus que "+n+" pour la livraison gratuite",fsDone:"🎉 Livraison gratuite",upsell:"Vous aimerez aussi",reviews:"Avis clients",noReviews:"Aucun avis pour le moment",paying:"Redirection vers le paiement...",payFail:"Impossible d’ouvrir le paiement. Nous continuons via WhatsApp.",payCod:"À la livraison",payOnline:"En ligne",
     waProduct:(n,d)=>"Bonjour, je souhaite commander : "+n+" ("+d+")",social:{instagram:"Instagram",facebook:"Facebook",tiktok:"TikTok"}}
 };
 const T=(k,...a)=>{const v=I18N[LANG][k]!==undefined?I18N[LANG][k]:I18N.ar[k];return typeof v==="function"?v(...a):v};
@@ -98,6 +98,12 @@ const SB = {
     if(!r.ok)throw new Error("HTTP "+r.status);
     return r.json();
   },
+  async fn(name,body){                                   // Edge Function
+    const r=await fetch(CONFIG.supabaseUrl+"/functions/v1/"+name,{method:"POST",headers:SB.headers(),body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok){const e=new Error((j&&j.message)||("HTTP "+r.status));e.status=r.status;throw e}
+    return j;
+  },
   async rpc(fn,body){
     const r=await fetch(CONFIG.supabaseUrl+"/rest/v1/rpc/"+fn,{method:"POST",headers:SB.headers(),body:JSON.stringify(body)});
     const j=await r.json().catch(()=>null);
@@ -112,6 +118,8 @@ function applySettings(rows){
   if(m.store_name&&m.store_name.length>=2&&m.store_name.length<=40&&!/[<>]/.test(m.store_name))CONFIG.brand=m.store_name;
   if(m.store_name_fr&&m.store_name_fr.length>=2&&m.store_name_fr.length<=40&&!/[<>]/.test(m.store_name_fr))CONFIG.brandFr=m.store_name_fr;
   if(num(m.low_stock_at)!==null)CONFIG.lowStock=num(m.low_stock_at);
+  if(m.turnstile_site_key&&/^[0-9A-Za-z_-]{10,60}$/.test(m.turnstile_site_key))CONFIG.turnstileKey=m.turnstile_site_key;
+  if(m.online_pay==="chargily"||m.online_pay==="link")CONFIG.onlinePay=m.online_pay;
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
   if(m.payment_link&&/^https:\/\//.test(m.payment_link))CONFIG.paymentLink=m.payment_link;
@@ -145,3 +153,24 @@ function applyBrand(){
   document.title=document.title.split(DEFAULT_BRAND).join(b);
 }
 loadRemote().then(()=>{if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",applyBrand);else applyBrand()});
+
+
+/* ====== تقييمات (للصفحات) ====== */
+async function loadReviews(pid){
+  if(!SB.on())return [];
+  try{return await SB.get("reviews?select=id,name,rating,body,created_at&approved=eq.true&product_id=eq."+encodeURIComponent(pid)+"&order=id.desc&limit=20")}catch(e){return []}
+}
+const stars=n=>"★".repeat(n)+"☆".repeat(5-n);
+
+/* ====== Service Worker: يسرّع المتجر ويخدم الصفحات المفتوحة سابقا بلا نت ====== */
+(function(){
+  try{
+    if(!("serviceWorker" in navigator)||window.IS_ADMIN||window.NO_TRACK)return;
+    if(location.protocol!=="https:"&&location.hostname!=="localhost")return;
+    const src=document.currentScript&&document.currentScript.src;if(!src)return;
+    navigator.serviceWorker.register(new URL("sw.js",src).href).catch(()=>{});
+  }catch(e){}
+})();
+
+/* مصغّرة 400px للقوائم (تُرفع تلقائيا من لوحة التحكم). إذا ما كانتش موجودة نرجعو للصورة الأصلية */
+const thumb=u=>/\/product-images\/products\/[^/]+\.webp$/.test(u)&&!/-400\.webp$/.test(u)?u.replace(/\.webp$/,"-400.webp"):u;
