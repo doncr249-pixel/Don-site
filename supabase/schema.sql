@@ -493,7 +493,7 @@ create or replace function public.admin_set_private(p_key text, p_value text)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_owner() then raise exception 'غير مسموح'; end if;
-  if p_key not in ('telegram_token','telegram_chat_id','chargily_key','turnstile_secret') then
+  if p_key not in ('telegram_token','telegram_chat_id','chargily_key','turnstile_secret','stripe_key','stripe_whsec') then
     raise exception 'مفتاح غير مسموح'; end if;
   insert into public.private_settings(key, value) values (p_key, p_value)
   on conflict (key) do update set value = excluded.value;

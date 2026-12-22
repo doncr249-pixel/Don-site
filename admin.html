@@ -408,14 +408,21 @@ async function loadSettings(){
   const saveSecrets=async list=>{try{let n=0;for(const x of list){if(x.i.value.trim()){await api("rpc/admin_set_private",{method:"POST",body:JSON.stringify({p_key:x.key,p_value:x.i.value.trim()})});x.i.value="";n++}}msg(n?"تم الحفظ":"ما كاين حتى قيمة جديدة");if(n)showApp()}catch(e){msg(e.message,true)}};
   const putSet=async o=>api("settings?on_conflict=key",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(Object.entries(o).map(([key,value])=>({key,value})))});
   // الدفع الإلكتروني
-  const payMode=h("select",{},[["","غير مفعّل"],["chargily","Chargily Pay (دفع حقيقي تلقائي)"],["link","رابط دفع جاهز (payment_link)"]].map(([v,l])=>{const o=h("option",{value:v},l);if((cur.online_pay||"")===v)o.selected=true;return o}));
+  const payMode=h("select",{},[["","غير مفعّل"],["chargily","Chargily Pay (الذهبية / CIB)"],["stripe","Stripe (Google Pay / Apple Pay / بطاقات دولية)"],["link","رابط دفع جاهز (payment_link)"]].map(([v,l])=>{const o=h("option",{value:v},l);if((cur.online_pay||"")===v)o.selected=true;return o}));
   const cMode=h("select",{},[["test","تجريبي (Test)"],["live","حقيقي (Live)"]].map(([v,l])=>{const o=h("option",{value:v},l);if((cur.chargily_mode||"test")===v)o.selected=true;return o}));
   const ck=secret("مفتاح Chargily السري (Secret Key)","chargily_key","test_sk_... أو live_sk_...");
+  const sk=secret("مفتاح Stripe السري (Secret Key)","stripe_key","sk_test_... أو sk_live_...");
+  const swh=secret("Stripe Webhook Secret","stripe_whsec","whsec_...");
+  const stCur=h("select",{},[["usd","دولار USD"],["eur","أورو EUR"]].map(([v,l])=>{const o=h("option",{value:v},l);if((cur.stripe_currency||"usd")===v)o.selected=true;return o}));
+  const stRate=h("input",{type:"number",min:"1",step:"any",dir:"ltr",value:cur.stripe_rate||"",placeholder:"مثال: 250 (كم دينار = 1 دولار)"});
   const hook="https://"+(CONFIG.supabaseUrl.replace(/^https:\/\//,""))+"/functions/v1/pay-webhook";
   const payCard=h("div",{class:"card"},h("b",{},"الدفع الإلكتروني"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"من لوحة Chargily خذ المفتاح السري. الإشعار التلقائي (Webhook) يُضبط في الطلب نفسه، ما يلزمش تحط رابط. الدفع الحقيقي يتطلب حساب Chargily مفعّل."),
     h("label",{class:"muted"},"الوضع"),payMode,h("div",{style:"height:6px"}),h("label",{class:"muted"},"Test / Live"),cMode,h("div",{style:"height:8px"}),ck.el,
-    h("button",{class:"b",onclick:async()=>{try{await putSet({online_pay:payMode.value,chargily_mode:cMode.value});await saveSecrets([ck])}catch(e){msg(e.message,true)}}},"حفظ"));
+    h("hr"),h("b",{},"Stripe (Google Pay)"),
+    h("div",{class:"muted",style:"margin:4px 0 8px"},"Google Pay وApple Pay يظهرو تلقائيا في صفحة Stripe للزبائن لي عندهم بطاقة دولية. Stripe ما يقبلش الدينار، فالمبلغ يتحول بسعر الصرف لي تكتبو هنا. في Stripe زيد Webhook على: "+"https://"+CONFIG.supabaseUrl.replace(/^https:\/\//,"")+"/functions/v1/pay-webhook-stripe"+" وحدث checkout.session.completed."),
+    sk.el,swh.el,h("label",{class:"muted"},"العملة"),stCur,h("div",{style:"height:6px"}),h("label",{class:"muted"},"سعر الصرف (دج مقابل وحدة واحدة)"),stRate,h("div",{style:"height:10px"}),
+    h("button",{class:"b",onclick:async()=>{try{if(payMode.value==="stripe"&&!(Number(stRate.value)>0))return msg("اكتب سعر الصرف أولا",true);if(payMode.value==="stripe"&&!(st.stripe_key||sk.i.value.trim()&&swh.i.value.trim()))return msg("Stripe يحتاج المفتاح السري وWebhook Secret",true);await putSet({online_pay:payMode.value,chargily_mode:cMode.value,stripe_currency:stCur.value,stripe_rate:String(Number(stRate.value)||"")});await saveSecrets([ck,sk,swh])}catch(e){msg(e.message,true)}}},"حفظ"));
   // Turnstile
   const tsSite=h("input",{value:cur.turnstile_site_key||"",dir:"ltr",placeholder:"0x4AAAA..."});
   const tsSec=secret("Turnstile Secret Key","turnstile_secret");

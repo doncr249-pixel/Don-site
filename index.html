@@ -373,7 +373,7 @@ $("form").onsubmit=async e=>{
   const btn=e.target.querySelector('button[type=submit]');
   const pay=document.querySelector('input[name="pay"]:checked').value;
   const dlv=curDelivery();
-  if(pay==="online"&&!CONFIG.paymentLink&&CONFIG.onlinePay!=="chargily"){return alert(T("noOnline"))}
+  if(pay==="online"&&!CONFIG.paymentLink&&CONFIG.onlinePay!=="chargily"&&CONFIG.onlinePay!=="stripe"){return alert(T("noOnline"))}
   if(CONFIG.turnstileKey&&!tsToken){return alert(errMsg("التحقق الأمني مطلوب"))}
   if($("website").value){cart=[];update();closeAll();$("form").reset();return}   // فخ للروبوتات
   let t=totals();let orderNo="";
@@ -400,7 +400,7 @@ $("form").onsubmit=async e=>{
   track("Purchase",{value:t.total,currency:"DZD"});
   const phoneVal=$("phone").value.trim();
   cart=[];coupon=null;setCpMsg("");$("coupon").value="";update();closeAll();$("form").reset();
-  if(pay==="online"&&CONFIG.onlinePay==="chargily"&&orderNo){
+  if(pay==="online"&&(CONFIG.onlinePay==="chargily"||CONFIG.onlinePay==="stripe")&&orderNo){
     try{
       alert(T("paying"));
       const r=await SB.fn("pay-create",{order_id:orderNo,phone:phoneVal,return_url:location.href.split("#")[0].replace(/[^/]*$/,"")+"track.html",locale:LANG});

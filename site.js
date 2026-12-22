@@ -119,7 +119,8 @@ function applySettings(rows){
   if(m.store_name_fr&&m.store_name_fr.length>=2&&m.store_name_fr.length<=40&&!/[<>]/.test(m.store_name_fr))CONFIG.brandFr=m.store_name_fr;
   if(num(m.low_stock_at)!==null)CONFIG.lowStock=num(m.low_stock_at);
   if(m.turnstile_site_key&&/^[0-9A-Za-z_-]{10,60}$/.test(m.turnstile_site_key))CONFIG.turnstileKey=m.turnstile_site_key;
-  if(m.online_pay==="chargily"||m.online_pay==="link")CONFIG.onlinePay=m.online_pay;
+  if(m.online_pay==="chargily"||m.online_pay==="stripe"||m.online_pay==="link")CONFIG.onlinePay=m.online_pay;
+  if(m.online_pay==="stripe"){try{const sp=document.querySelector('input[name="pay"][value="online"]');if(sp&&sp.nextElementSibling)sp.nextElementSibling.textContent=(typeof LANG!=="undefined"&&LANG==="fr")?"💳 Carte / Google Pay":"💳 بطاقة / Google Pay"}catch(e){}}
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
   if(m.payment_link&&/^https:\/\//.test(m.payment_link))CONFIG.paymentLink=m.payment_link;
