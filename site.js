@@ -10,7 +10,7 @@ const CONFIG = {
   supabaseUrl: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.url)||"",   // يجي من config.js (تعبّيه من /admin.html)
   supabaseKey: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.key)||"",   // المفتاح العام فقط
   brandFr: "",                  // الاسم بالفرنسية
-  turnstileKey:"",onlinePay:"",lowStock: 5,
+  turnstileKey:"",onlinePay:"",stripeRate:0,stripeCur:"usd",lowStock: 5,
   brand: "",                    // اسم المتجر: يتبدل من لوحة التحكم
   social: {}                    // روابط التواصل: تتعبى من لوحة التحكم
 };
@@ -119,8 +119,12 @@ function applySettings(rows){
   if(m.store_name_fr&&m.store_name_fr.length>=2&&m.store_name_fr.length<=40&&!/[<>]/.test(m.store_name_fr))CONFIG.brandFr=m.store_name_fr;
   if(num(m.low_stock_at)!==null)CONFIG.lowStock=num(m.low_stock_at);
   if(m.turnstile_site_key&&/^[0-9A-Za-z_-]{10,60}$/.test(m.turnstile_site_key))CONFIG.turnstileKey=m.turnstile_site_key;
-  if(m.online_pay==="chargily"||m.online_pay==="stripe"||m.online_pay==="link")CONFIG.onlinePay=m.online_pay;
-  if(m.online_pay==="stripe"){try{const sp=document.querySelector('input[name="pay"][value="online"]');if(sp&&sp.nextElementSibling)sp.nextElementSibling.textContent=(typeof LANG!=="undefined"&&LANG==="fr")?"💳 Carte / Google Pay":"💳 بطاقة / Google Pay"}catch(e){}}
+  if(["chargily","stripe","both","link"].includes(m.online_pay))CONFIG.onlinePay=m.online_pay;
+  if(num(m.stripe_rate)>0)CONFIG.stripeRate=num(m.stripe_rate);
+  if(m.stripe_currency==="eur")CONFIG.stripeCur="eur";
+  try{const on=document.getElementById("payOnL"),cd=document.getElementById("payCardL"),st=CONFIG.onlinePay==="stripe"||CONFIG.onlinePay==="both";
+    if(cd)cd.style.display=(st&&CONFIG.stripeRate>0)?"":"none";
+    if(on&&CONFIG.onlinePay==="stripe")on.style.display="none"}catch(e){}
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
   if(m.payment_link&&/^https:\/\//.test(m.payment_link))CONFIG.paymentLink=m.payment_link;

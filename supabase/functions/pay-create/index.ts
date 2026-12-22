@@ -43,7 +43,9 @@ Deno.serve(async (req) => {
   };
   let out: any = null, checkout_url = "", ref = "";
 
-  if (S.online_pay === "stripe") {
+  // online_pay: chargily | stripe | both (الزبون يختار عبر b.provider)
+  const provider = S.online_pay === "both" ? (b.provider === "stripe" ? "stripe" : "chargily") : S.online_pay;
+  if (provider === "stripe") {
     // Stripe Checkout: يعرض Google Pay و Apple Pay تلقائيا على الأجهزة المدعومة. Stripe ما يقبلش الدينار، فنحوّل بسعر صرف تحدده أنت.
     const key = await secret("stripe_key");
     if (!key) return json({ message: "الدفع الإلكتروني غير مفعّل" }, 503);

@@ -20,7 +20,7 @@
 المفاتيح السرية (`chargily_key`, `turnstile_secret`) تُحفظ من لوحة التحكم ← الإعدادات ولا تُكتب في الملفات.
 `SUPABASE_URL` و`SUPABASE_SERVICE_ROLE_KEY` يوفّرهما Supabase تلقائيا داخل الدوال.
 
-## Stripe (Google Pay / Apple Pay) — اختياري
+## Stripe — اختياري
 مخصص للمشتري لي عندو حساب Stripe (بلد مدعوم). Stripe ما يقبلش الدينار، فالمبلغ يتحول بسعر صرف تكتبو في الإعدادات.
 
     supabase functions deploy pay-webhook-stripe --no-verify-jwt
