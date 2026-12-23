@@ -6,8 +6,8 @@
   "desc": "100 مل",
   "cat": "زيوت",
   "price": 1200,
-  "old": 1500,
   "e": "🫙",
+  "old": 1500,
   "nfr": "Huile de nigelle",
   "dfr": "100 ml",
   "cfr": "Huiles"
@@ -31,11 +31,11 @@
   "desc": "500 غ",
   "cat": "غذاء",
   "price": 2800,
-  "old": 3200,
   "e": "🍯",
+  "old": 3200,
   "nfr": "Miel naturel",
   "dfr": "500 g",
-  "cfr": "Miel"
+  "cfr": "Alimentation"
  },
  {
   "id": 4,
@@ -46,7 +46,7 @@
   "price": 450,
   "e": "🧼",
   "nfr": "Savon naturel",
-  "dfr": "pièce",
+  "dfr": "1 pièce",
   "cfr": "Soins"
  },
  {
@@ -69,7 +69,7 @@
   "cat": "عناية",
   "price": 1400,
   "e": "🌿",
-  "nfr": "Shampoing naturel",
+  "nfr": "Shampooing naturel",
   "dfr": "250 ml",
   "cfr": "Soins"
  }
