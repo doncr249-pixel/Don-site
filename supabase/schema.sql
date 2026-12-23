@@ -738,3 +738,18 @@ insert into public.settings(key, value) values ('max_orders_per_ip_hour','10') o
 insert into public.admins(user_id, email, role)
 select id, email, 'owner' from auth.users order by created_at limit 1
 on conflict (user_id) do nothing;
+
+-- ============ v4: مصدر الطلبات + Meta Conversions API ============
+alter table public.orders add column if not exists source jsonb;
+
+create or replace function public.admin_set_private(p_key text, p_value text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  if p_key not in ('telegram_token','telegram_chat_id','chargily_key','turnstile_secret','stripe_key','stripe_whsec','meta_capi_token') then
+    raise exception 'مفتاح غير مسموح'; end if;
+  insert into public.private_settings(key, value) values (p_key, p_value)
+  on conflict (key) do update set value = excluded.value;
+end $$;
+revoke all on function public.admin_set_private(text, text) from public, anon;
+grant execute on function public.admin_set_private(text, text) to authenticated;

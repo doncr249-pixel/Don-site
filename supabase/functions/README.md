@@ -31,3 +31,14 @@
 4. Google Pay يظهر تلقائيا في صفحة الدفع للأجهزة المدعومة بعد تفعيله في Stripe Dashboard ← Payment methods.
 
 `pay-create` نفسها تخدم Chargily وStripe حسب الإعداد، فأعد نشرها بعد هذا التحديث.
+
+## capi + feed (التسويق)
+| الدالة | الوظيفة |
+|---|---|
+| `capi` | تحفظ مصدر الطلب (UTM) وترسل Purchase لـ Meta Conversions API من السيرفر (إذا Pixel ID + Access Token موجودين). تشتغل مرة لكل طلب. |
+| `feed` | خلاصة منتجات XML (Facebook/Instagram/Google/TikTok) من قاعدة البيانات. الرابط يظهر في لوحة التحكم ← الإعدادات. |
+
+    supabase functions deploy capi --no-verify-jwt
+    supabase functions deploy feed --no-verify-jwt
+
+Meta Pixel وTikTok Pixel يتدخلو من لوحة التحكم ← إعدادات المتجر. Access Token من بطاقة «تتبع الإعلانات». صور المعاينة لكل منتج في `og/` (تتولد بـ `make_og.js` من مجلد البناء).

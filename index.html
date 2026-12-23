@@ -370,7 +370,7 @@ $("phone").onchange=saveAbandoned;$("name").onchange=saveAbandoned;
 function openCart(){$("drawer").classList.add("show");$("ov").classList.add("show")}
 function closeAll(){$("drawer").classList.remove("show");$("ov").classList.remove("show");$("modal").classList.remove("show")}
 $("openCart").onclick=openCart;$("closeCart").onclick=closeAll;$("ov").onclick=closeAll;$("closeModal").onclick=()=>$("modal").classList.remove("show");
-$("checkout").onclick=()=>{if(!cart.length)return alert(T("empty"));refreshModal();$("modal").classList.add("show");loadTurnstile();saveAbandoned()};
+$("checkout").onclick=()=>{if(!cart.length)return alert(T("empty"));track("InitiateCheckout",{value:totals().total,currency:"DZD",content_ids:cart.map(i=>String(i.id)),content_type:"product",num_items:cart.reduce((a,i)=>a+i.q,0)});refreshModal();$("modal").classList.add("show");loadTurnstile();saveAbandoned()};
 $("wilaya").onchange=()=>{refreshModal();update()};
 document.querySelectorAll('input[name="dlv"]').forEach(r=>r.onchange=()=>{refreshModal();update()});
 
@@ -409,7 +409,9 @@ $("form").onsubmit=async e=>{
   const dsc=t.disc?`${T("discount")}: -${money(t.disc)}\n`:"";
   const msg=`${T("waNew")}${orderNo?" #"+orderNo:""}\n${lines}\n${dsc}${T("waShip")}: ${t.ship?money(t.ship):T("free")}${dl}\n${T("waTotal")}: ${money(t.total)}\n\n${T("waName")}: ${$("name").value}\n${T("waPhone")}: ${$("phone").value}\n${T("waWilaya")}: ${$("wilaya").value}\n${T("waAddr")}: ${$("addr").value}\n${T("waPay")}: ${pay==="cod"?T("payCod"):payRaw==="redot"?T("payRedot")+" ≈ "+(t.total/usdRate).toFixed(2)+" USD":T("payOnline")}`;
   const wa="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg);
-  track("Purchase",{value:t.total,currency:"DZD"});
+  const eid=orderNo?"o"+orderNo:undefined;
+  track("Purchase",{value:t.total,currency:"DZD",content_ids:cart.map(i=>String(i.id)),content_type:"product",num_items:cart.reduce((a,i)=>a+i.q,0)},eid);
+  reportOrder(orderNo,$("phone").value.trim(),eid);
   const phoneVal=$("phone").value.trim();
   cart=[];coupon=null;setCpMsg("");$("coupon").value="";update();closeAll();$("form").reset();
   if(pay==="online"&&payRaw!=="redot"&&(prov==="stripe"?stOn:chOn)&&orderNo){

@@ -6,6 +6,7 @@ const CONFIG = {
   freeShippingFrom: 8000,       // توصيل مجاني فوق هذا المبلغ
   paymentLink: "",              // رابط الدفع الإلكتروني (مثلا Chargily Pay). فارغ = غير مفعّل
   gaId: "",                     // معرّف Google Analytics مثل G-XXXXXXXXXX (فارغ = غير مفعّل)
+  tiktokId:"",metaTest:"",
   pixelId: "",                  // معرّف Meta Pixel (فارغ = غير مفعّل)
   supabaseUrl: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.url)||"",   // يجي من config.js (تعبّيه من /admin.html)
   supabaseKey: (window.SUPABASE_CONFIG&&SUPABASE_CONFIG.key)||"",   // المفتاح العام فقط
@@ -40,10 +41,48 @@ function initTracking(){
     !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script","https://connect.facebook.net/en_US/fbevents.js");
     fbq("init",CONFIG.pixelId);fbq("track","PageView");
   }
+  if(CONFIG.tiktokId){
+    !function(w,d,t){w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie"];ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.load=function(e){var n="https://analytics.tiktok.com/i18n/pixel/events.js";ttq._i=ttq._i||{};ttq._i[e]=[];ttq._i[e]._u=n;ttq._t=ttq._t||{};ttq._t[e]=+new Date;var o=d.createElement("script");o.type="text/javascript";o.async=!0;o.src=n+"?sdkid="+e+"&lib="+t;var a=d.getElementsByTagName("script")[0];a.parentNode.insertBefore(o,a)};ttq.load(CONFIG.tiktokId);ttq.page()}(window,document,"ttq");
+  }
+  // مشاهدة منتج (في صفحات المنتجات)
+  try{if(typeof PID!=="undefined"&&typeof PRODUCTS!=="undefined"){const p=PRODUCTS.find(x=>x.id===PID);if(p)track("ViewContent",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product",content_name:p.name})}}catch(e){}
 }
-function track(ev,data){
-  try{if(window.fbq)fbq("track",ev,data||{})}catch(e){}
-  try{if(window.gtag)gtag("event",ev==="AddToCart"?"add_to_cart":ev==="Purchase"?"purchase":ev,{value:data&&data.value,currency:"DZD"})}catch(e){}
+function track(ev,data,eid){
+  try{if(window.fbq)eid?fbq("track",ev,data||{},{eventID:eid}):fbq("track",ev,data||{})}catch(e){}
+  try{if(window.ttq){const m={Purchase:"CompletePayment",AddToCart:"AddToCart",InitiateCheckout:"InitiateCheckout",ViewContent:"ViewContent"};
+    const d=data||{};const ids=d.content_ids||[];
+    ttq.track(m[ev]||ev,{value:d.value,currency:d.currency||"DZD",content_type:"product",content_id:ids[0],contents:ids.map(id=>({content_id:id,content_type:"product"})),content_name:d.content_name,event_id:eid||undefined})}}catch(e){}
+  try{if(window.gtag){const g={AddToCart:"add_to_cart",Purchase:"purchase",ViewContent:"view_item",InitiateCheckout:"begin_checkout"}[ev]||ev;gtag("event",g,{value:data&&data.value,currency:"DZD",transaction_id:eid||undefined})}}catch(e){}
+}
+/* مصدر الزائر: UTM / fbclid / ttclid / الموقع المُحيل. يُحفظ عند أول زيارة ويُرسل مع الطلب */
+function captureSource(){
+  try{
+    const q=new URLSearchParams(location.search),cur=JSON.parse(localStorage.getItem("_src")||"null");
+    const has=["utm_source","utm_medium","utm_campaign","utm_content","fbclid","ttclid"].some(k=>q.get(k));
+    let ref="";try{ref=document.referrer?new URL(document.referrer).hostname:""}catch(e){}
+    if(ref===location.hostname)ref="";
+    if(has||(!cur&&ref)||!cur){
+      if(cur&&!has)return;                                   // نحتفظ بالمصدر الأول إلا إذا جاء حملة جديدة
+      const o={landing:location.pathname.slice(0,160),ref};
+      ["utm_source","utm_medium","utm_campaign","utm_content"].forEach(k=>{if(q.get(k))o[k]=q.get(k).slice(0,100)});
+      if(q.get("fbclid"))o.fbclid=1;if(q.get("ttclid"))o.ttclid=1;
+      localStorage.setItem("_src",JSON.stringify(o));
+    }
+  }catch(e){}
+}
+captureSource();
+/* زر المشاركة (صفحات المنتجات): الرابط يحمل utm باش تعرف الطلبات الجاية من المشاركة */
+function initShare(){const b=document.getElementById("share");if(!b)return;
+  b.onclick=async()=>{const u=location.href.split("#")[0].split("?")[0]+"?utm_source=share&utm_medium=social&utm_campaign=product_share";
+    try{if(navigator.share){await navigator.share({title:document.title,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
+    window.open("https://wa.me/?text="+encodeURIComponent(document.title+"\n"+u),"_blank","noopener")}}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initShare);else initShare();
+const getCookie=n=>{try{const m=document.cookie.match(new RegExp("(?:^|; )"+n+"=([^;]*)"));return m?decodeURIComponent(m[1]):""}catch(e){return ""}};
+/* بعد الطلب: يحفظ المصدر ويرسل Purchase من السيرفر (Meta CAPI) بنفس event_id لتفادي التكرار */
+function reportOrder(orderNo,phone,eid){
+  if(!orderNo||typeof SB==="undefined"||!SB.on())return;
+  let src={};try{src=JSON.parse(localStorage.getItem("_src")||"{}")||{}}catch(e){}
+  try{SB.fn("capi",{order_id:orderNo,phone,event_id:eid,src,fbp:getCookie("_fbp"),fbc:getCookie("_fbc"),page:location.href.split("#")[0]}).catch(()=>{})}catch(e){}
 }
 
 
@@ -133,6 +172,7 @@ function applySettings(rows){
   if(m.payment_link&&/^https:\/\//.test(m.payment_link))CONFIG.paymentLink=m.payment_link;
   if(m.ga_id&&/^G-[A-Z0-9]+$/.test(m.ga_id))CONFIG.gaId=m.ga_id;
   if(m.pixel_id&&/^[0-9]{5,20}$/.test(m.pixel_id))CONFIG.pixelId=m.pixel_id;
+  if(m.tiktok_pixel_id&&/^[A-Z0-9]{8,30}$/.test(m.tiktok_pixel_id))CONFIG.tiktokId=m.tiktok_pixel_id;
   if(num(m.shipping_fee)!==null)CONFIG.shipping=num(m.shipping_fee);
   if(num(m.free_shipping_from)!==null)CONFIG.freeShippingFrom=num(m.free_shipping_from);
   ["instagram","facebook","tiktok"].forEach(k=>{if(m[k]&&/^https:\/\//.test(m[k]))CONFIG.social[k]=m[k]});
