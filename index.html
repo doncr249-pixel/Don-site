@@ -94,6 +94,28 @@ footer a{color:var(--accent)}
 .cpn{display:flex;gap:6px;margin:6px 0}.cpn input{flex:1;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit}.cpn button{background:#e8a33d;border:0;border-radius:8px;padding:0 14px}
 .cpm{font-size:.8rem;min-height:1em;margin-bottom:4px}.ups{padding:0 14px 8px}.ush{font-size:.85rem;color:var(--muted);margin:6px 0}
 .usr{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem;padding:4px 0}.usr button{background:var(--main);color:#fff;border:0;border-radius:50%;width:28px;height:28px}
+
+/* ===== حركة وعمق ثلاثي الأبعاد (خفيفة: transform/opacity فقط، وتتوقف عند "تقليل الحركة" أو الأجهزة الضعيفة) ===== */
+.hero{position:relative;overflow:hidden;perspective:900px}
+.hero>*{position:relative;z-index:1}
+.fxf{position:absolute;z-index:0;font-size:clamp(2.2rem,9vw,4.2rem);opacity:.9;pointer-events:none;user-select:none;filter:drop-shadow(0 12px 12px rgba(0,0,0,.28));will-change:transform}
+.fxf i{display:block;font-style:normal;animation:fxfloat 6s ease-in-out infinite;animation-delay:var(--d,0s)}
+.fxf.s{font-size:clamp(1.4rem,5vw,2.4rem);opacity:.6;filter:blur(1px) drop-shadow(0 8px 8px rgba(0,0,0,.2))}
+.hero.paused .fxf i{animation-play-state:paused}
+@keyframes fxfloat{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-16px) rotate(6deg)}}
+@keyframes fxbump{0%{transform:scale(1)}40%{transform:scale(1.6)}100%{transform:scale(1)}}
+.bump{animation:fxbump .35s ease}
+html.fx .p{opacity:0;transform:translateY(24px) scale(.97);transition:opacity .5s ease,transform .5s ease,box-shadow .25s}
+html.fx .p.in{opacity:1;transform:none}
+html.fx .p.tilt{transition:box-shadow .25s;will-change:transform}
+.p{transform-style:preserve-3d;position:relative}
+.p .pic{transform-style:preserve-3d}
+.p .pic>*,.p .pic{will-change:auto}
+html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
+.p .glare{position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity .25s;background:radial-gradient(circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.55),transparent 55%)}
+.p.tilt:hover .glare{opacity:1}
+.fly{position:fixed;z-index:60;font-size:2.4rem;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.fxf i,.bump{animation:none!important}html.fx .p{opacity:1!important;transform:none!important}}
 </style>
 </head>
 <body>
@@ -107,7 +129,11 @@ footer a{color:var(--accent)}
 </nav>
 
 <main>
-<div class="hero">
+<div class="hero" id="hero">
+  <span class="fxf" aria-hidden="true" style="top:12%;right:6%" data-z="1.4"><i style="--d:0s">🫙</i></span>
+  <span class="fxf s" aria-hidden="true" style="top:58%;right:20%" data-z=".6"><i style="--d:-2s">🌿</i></span>
+  <span class="fxf" aria-hidden="true" style="bottom:10%;left:6%" data-z="1.2"><i style="--d:-1s">🍯</i></span>
+  <span class="fxf s" aria-hidden="true" style="top:18%;left:22%" data-z=".5"><i style="--d:-3.5s">🧴</i></span>
   <h1>عناية طبيعية، بجودة تثق فيها</h1>
   <p>منتجات طبيعية مختارة بعناية، توصلك لباب الدار، وتدفع كي تستلم أو بالبطاقة.</p>
   <a class="cta" href="#products">تسوّق دروك</a>
@@ -262,10 +288,55 @@ function renderGrid(){
     d.querySelector("small").textContent=pd(p);
     if(p.stock!=null&&p.stock>0&&p.stock<=CONFIG.lowStock){const l=document.createElement("small");l.style.color="#b33";l.textContent=T("left",p.stock);d.querySelector(".price").before(l)}
     const ab=d.querySelector(".add");ab.textContent=T("add");
-    if(p.inStock===false){ab.disabled=true;ab.textContent=T("soldOut");ab.style.opacity=".5"}else{ab.onclick=()=>{add(p.id);openCart()}}
-    $("grid").appendChild(d);
+    if(p.inStock===false){ab.disabled=true;ab.textContent=T("soldOut");ab.style.opacity=".5"}else{ab.onclick=()=>{fxFly(d.querySelector(".pic"));add(p.id);openCart()}}
+    $("grid").appendChild(d);fxCard(d);
   });
 }
+/* ===== حركة وعمق ===== */
+const FX=(()=>{
+  const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const weak=(navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2)||(navigator.connection&&navigator.connection.saveData);
+  const fine=matchMedia("(hover:hover) and (pointer:fine)").matches;
+  return{on:!reduce,rich:!reduce&&!weak,tilt:!reduce&&!weak&&fine};
+})();
+if(FX.on)document.documentElement.classList.add("fx");
+const _io=FX.on&&"IntersectionObserver" in window?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");_io.unobserve(e.target)}}),{rootMargin:"0px 0px -30px 0px"}):null;
+function fxCard(d){
+  if(!FX.on)return;
+  const g=document.createElement("span");g.className="glare";d.appendChild(g);
+  if(_io){d.style.transitionDelay=Math.min(d.parentNode?d.parentNode.children.length:0,8)*40+"ms";_io.observe(d);setTimeout(()=>d.classList.add("in"),1500)}else d.classList.add("in");   // أمان إذا ما اشتغلش المراقب
+  if(!FX.tilt)return;
+  d.classList.add("tilt");
+  let raf=0;
+  d.addEventListener("pointermove",e=>{
+    if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
+      const r=d.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+      d.style.transform=`perspective(700px) rotateX(${((.5-y)*10).toFixed(2)}deg) rotateY(${((x-.5)*12).toFixed(2)}deg) translateY(-4px)`;
+      d.style.setProperty("--gx",x*100+"%");d.style.setProperty("--gy",y*100+"%");d.style.boxShadow="0 18px 28px rgba(0,0,0,.18)"})});
+  d.addEventListener("pointerleave",()=>{d.style.transform="";d.style.boxShadow=""});
+}
+function fxFly(from){
+  if(!FX.on||!from||!from.getBoundingClientRect)return;
+  const to=document.getElementById("openCart");if(!to||!from.animate)return;
+  const a=from.getBoundingClientRect(),b=to.getBoundingClientRect();
+  const f=document.createElement("div");f.className="fly";f.textContent=from.textContent.trim().slice(0,2)||"🛍️";
+  f.style.left=a.left+a.width/2-20+"px";f.style.top=a.top+a.height/2-20+"px";document.body.appendChild(f);
+  const dx=b.left+b.width/2-(a.left+a.width/2),dy=b.top+b.height/2-(a.top+a.height/2);
+  const an=f.animate([{transform:"translate(0,0) scale(1)",opacity:1},{transform:`translate(${dx*.5}px,${dy*.5-60}px) scale(1.2)`,opacity:1,offset:.5},{transform:`translate(${dx}px,${dy}px) scale(.3)`,opacity:.2}],{duration:650,easing:"cubic-bezier(.4,.1,.3,1)"});
+  an.onfinish=()=>f.remove();
+}
+let _lastCount=0;
+function fxBump(n){if(!FX.on)return;if(n>_lastCount){const c=document.getElementById("count");c.classList.remove("bump");void c.offsetWidth;c.classList.add("bump")}_lastCount=n}
+(function heroFx(){
+  const h=document.getElementById("hero");if(!h)return;
+  if(!FX.rich){h.querySelectorAll(".fxf").forEach(e=>e.remove());return}
+  if("IntersectionObserver" in window)new IntersectionObserver(es=>es.forEach(e=>h.classList.toggle("paused",!e.isIntersecting))).observe(h);
+  if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
+  const els=[...h.querySelectorAll(".fxf")];let raf=0;
+  h.addEventListener("pointermove",e=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const r=h.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+    els.forEach(el=>{const z=+el.dataset.z||1;el.style.transform=`translate(${(x*-40*z).toFixed(1)}px,${(y*-30*z).toFixed(1)}px)`})})});
+  h.addEventListener("pointerleave",()=>els.forEach(el=>el.style.transform=""));
+})();
 function add(id){
   const p=P(id),i=cart.find(x=>x.id===id);
   if(i){if(i.q>=maxQty(p))return;i.q++}else{if(maxQty(p)<1)return;cart.push({id,q:1})}
@@ -299,7 +370,7 @@ function updUsd(){const n=$("usdNote"),c=document.querySelector('input[name="pay
 document.querySelectorAll('input[name="pay"]').forEach(r=>r.addEventListener("change",updUsd));
 function update(){
   save();const t=totals();
-  $("count").textContent=cart.reduce((s,i)=>s+i.q,0);
+  {const n=cart.reduce((s,i)=>s+i.q,0);$("count").textContent=n;fxBump(n)}
   $("sub").textContent=money(t.sub);$("ship").textContent=shipText(t);$("total").textContent=money(t.total);
   $("discRow").style.display=t.disc?"":"none";$("disc").textContent="-"+money(t.disc);
   renderFsBar(t);renderUpsell();revalidateCoupon();
