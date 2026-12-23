@@ -1,0 +1,33 @@
+# يعيد بناء صفحات المنتجات والـ sitemap وصور المعاينة من قاعدة البيانات (منتجات جديدة/تعديل أسعار) كل 6 ساعات أو يدويا.
+name: rebuild-products
+on:
+  schedule: [{cron: "17 */6 * * *"}]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: rebuild
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "20"}
+      - name: Sync products from Supabase and regenerate pages
+        run: |
+          python3 tools/build/sync_products.py
+          python3 tools/build/gen.py
+          python3 tools/build/gen_extra.py
+          python3 tools/build/gen_fr.py
+          python3 tools/build/finish.py
+      - name: Social preview images
+        run: |
+          cd /tmp && npm i playwright@1.49 >/dev/null 2>&1 && npx playwright install --with-deps chromium >/dev/null 2>&1
+          cd "$GITHUB_WORKSPACE" && PW=/tmp/node_modules/playwright CHROME= node tools/build/make_og.js || echo "og skipped"
+      - name: Commit changes
+        run: |
+          git config user.name "store-bot"; git config user.email "store-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "no changes" || (git commit -m "Rebuild product pages from database [skip ci]" && git push)

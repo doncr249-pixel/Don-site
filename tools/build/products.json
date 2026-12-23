@@ -1,0 +1,76 @@
+[
+ {
+  "id": 1,
+  "slug": "habba-baraka",
+  "name": "زيت حبة البركة",
+  "desc": "100 مل",
+  "cat": "زيوت",
+  "price": 1200,
+  "old": 1500,
+  "e": "🫙",
+  "nfr": "Huile de nigelle",
+  "dfr": "100 ml",
+  "cfr": "Huiles"
+ },
+ {
+  "id": 2,
+  "slug": "argan",
+  "name": "زيت الأركان",
+  "desc": "50 مل",
+  "cat": "زيوت",
+  "price": 2200,
+  "e": "🌰",
+  "nfr": "Huile d'argan",
+  "dfr": "50 ml",
+  "cfr": "Huiles"
+ },
+ {
+  "id": 3,
+  "slug": "honey",
+  "name": "عسل طبيعي",
+  "desc": "500 غ",
+  "cat": "غذاء",
+  "price": 2800,
+  "old": 3200,
+  "e": "🍯",
+  "nfr": "Miel naturel",
+  "dfr": "500 g",
+  "cfr": "Miel"
+ },
+ {
+  "id": 4,
+  "slug": "soap",
+  "name": "صابون طبيعي",
+  "desc": "قطعة",
+  "cat": "عناية",
+  "price": 450,
+  "e": "🧼",
+  "nfr": "Savon naturel",
+  "dfr": "pièce",
+  "cfr": "Soins"
+ },
+ {
+  "id": 5,
+  "slug": "hand-cream",
+  "name": "كريم اليدين",
+  "desc": "75 مل",
+  "cat": "عناية",
+  "price": 900,
+  "e": "🧴",
+  "nfr": "Crème pour les mains",
+  "dfr": "75 ml",
+  "cfr": "Soins"
+ },
+ {
+  "id": 6,
+  "slug": "shampoo",
+  "name": "شامبو طبيعي",
+  "desc": "250 مل",
+  "cat": "عناية",
+  "price": 1400,
+  "e": "🌿",
+  "nfr": "Shampoing naturel",
+  "dfr": "250 ml",
+  "cfr": "Soins"
+ }
+]

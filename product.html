@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المنتج</title>
+<meta name="robots" content="noindex,follow"><meta name="theme-color" content="#1f6f5c">
+<link rel="icon" href="favicon.png" sizes="48x48" type="image/png">
+<script>
+// صفحة منتج ديناميكية (تُقرأ من قاعدة البيانات). يستعملها 404.html للمنتجات الجديدة قبل ما يتبنالها صفحة ثابتة.
+(function(){var l=new URLSearchParams(location.search).get("l");if(l==="fr"){document.documentElement.lang="fr";document.documentElement.dir="ltr"}})();
+</script>
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Tahoma,Arial,sans-serif;background:#faf8f4;color:#222;line-height:1.8}a{color:inherit}
+nav{background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.08);display:flex;justify-content:space-between;align-items:center;padding:12px 16px}
+.logo{font-weight:bold;font-size:1.3rem;color:#1f6f5c;text-decoration:none}.cart{background:#1f6f5c;color:#fff;border-radius:24px;padding:8px 18px;text-decoration:none}
+main{max-width:900px;margin:0 auto;padding:20px 16px 60px}.crumb{font-size:.85rem;color:#666;margin-bottom:14px}
+.d{display:grid;grid-template-columns:1fr 1fr;gap:24px;background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.07)}
+@media(max-width:640px){.d{grid-template-columns:1fr}}
+.pic{display:flex;align-items:center;justify-content:center;font-size:7rem;background:linear-gradient(135deg,#e9f3ef,#f6efe0);border-radius:12px;min-height:220px;overflow:hidden}
+h1{color:#1f6f5c;font-size:1.5rem}.price{color:#1f6f5c;font-weight:bold;font-size:1.4rem;margin:8px 0}.old{color:#777;text-decoration:line-through;font-size:.95rem;font-weight:normal;margin:0 8px}
+ul{padding-inline-start:20px;margin:10px 0}.btn{display:block;width:100%;border:0;border-radius:10px;padding:13px;font-size:1rem;font-family:inherit;cursor:pointer;text-align:center;text-decoration:none;margin-top:10px}
+.b1{background:#e8a33d;color:#222;font-weight:bold}.b2{background:#25d366;color:#fff}
+h2{color:#1f6f5c;margin:30px 0 12px}
+footer{background:#164f41;color:#fff;text-align:center;padding:22px 16px;font-size:.9rem}</style></head><body>
+<nav><a class="logo" id="logo" href="./">🌿 <span id="brand"></span></a><a class="cart" href="./#cart">🛒 <span id="cartLbl"></span> <span id="count">0</span></a></nav>
+<main>
+<div id="nf" style="display:none;text-align:center;padding:60px 0"><h1 id="nfT"></h1><p><a id="nfA" href="./"></a></p></div>
+<div id="box" style="display:none">
+<div class="crumb"><a href="./" id="crH"></a> › <span id="crN"></span></div>
+<div class="d">
+<div class="pic" id="pic" role="img"></div>
+<div>
+<h1 id="nm"></h1>
+<p id="ds"></p>
+<div class="price" id="pr"></div>
+<ul id="pts"></ul>
+<button class="btn b1" id="add"></button>
+<a class="btn b2" id="wa" href="#" target="_blank" rel="noopener"></a>
+<button class="btn" id="share" type="button" style="background:#fff;border:1px solid #1f6f5c;color:#1f6f5c"></button>
+</div></div>
+<section id="rvs" style="display:none"><h2 id="rvh"></h2><div id="rv"></div></section>
+</div>
+</main>
+<footer id="ft"></footer>
+<script src="config.js"></script>
+<script src="site.js"></script>
+<script>
+const SLUG=(new URLSearchParams(location.search).get("s")||"").toLowerCase().replace(/[^a-z0-9-]/g,"");
+const $=id=>document.getElementById(id);
+const FRL=LANG==="fr";const HOME=FRL?"fr/":"./";
+const TX=FRL?{cart:"Panier",home:"Accueil",add:"Ajouter au panier",wa:"💬 Commander via WhatsApp",share:"📤 Partager",nf:"Produit introuvable",back:"Retour à la boutique",pts:["Livraison dans les 58 wilayas","Paiement à la livraison ou par carte","Échange si le produit arrive défectueux"]}
+ :{cart:"السلة",home:"الرئيسية",add:"أضف للسلة",wa:"💬 اطلب عبر واتساب",share:"📤 شارك مع صاحبك",nf:"المنتج غير موجود",back:"العودة للمتجر",pts:["توصيل لـ 58 ولاية","الدفع عند الاستلام أو بالبطاقة","استبدال إذا وصلك المنتج فيه مشكل"]};
+let PID;
+function cnt(){try{const c=JSON.parse(localStorage.getItem("cart")||"[]");$("count").textContent=c.reduce((s,i)=>s+i.q,0)}catch(e){}}
+function show(p){
+  PID=p.id;
+  const nm=pn(p),ds=pd(p),name=(FRL?CONFIG.brandFr:CONFIG.brand)||CONFIG.brand;
+  document.title=nm+" | "+name;
+  $("nm").textContent=nm;$("ds").textContent=ds+(p.cat?" · "+(FRL&&p.catFr?p.catFr:p.cat):"");
+  $("crN").textContent=nm;
+  const pr=$("pr");pr.textContent=money(p.price);if(p.old){const o=document.createElement("span");o.className="old";o.textContent=money(p.old);pr.append(o)}
+  const pic=$("pic");pic.setAttribute("aria-label",nm);
+  if(p.img){const im=document.createElement("img");im.src=p.img;im.alt=nm;im.style.cssText="width:100%;height:100%;object-fit:cover";pic.append(im)}else pic.textContent=p.e;
+  TX.pts.forEach(t=>{const li=document.createElement("li");li.textContent=t;$("pts").append(li)});
+  const b=$("add");b.textContent=TX.add;
+  if(p.inStock===false){b.disabled=true;b.textContent=T("soldOut");b.style.opacity=".5"}
+  else b.onclick=()=>{let c=[];try{c=JSON.parse(localStorage.getItem("cart")||"[]")}catch(e){}
+    const i=c.find(x=>x.id===PID);i?i.q++:c.push({id:PID,q:1});try{localStorage.setItem("cart",JSON.stringify(c))}catch(e){}
+    track("AddToCart",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product"});location.href=HOME+"#cart"};
+  $("wa").textContent=TX.wa;$("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(T("waHello")+nm+" ("+ds+")");
+  $("share").textContent=TX.share;if(typeof initShare==="function")initShare();
+  $("box").style.display="";
+  track("ViewContent",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product",content_name:p.name});
+  loadReviews(PID).then(rs=>{if(!rs.length)return;$("rvh").textContent=T("reviews")+" ("+(rs.reduce((a,r)=>a+r.rating,0)/rs.length).toFixed(1)+"/5)";const box=$("rv");rs.forEach(r=>{const d=document.createElement("div");d.style.cssText="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px";const s=document.createElement("b");s.textContent="★".repeat(r.rating)+"☆".repeat(5-r.rating);const n=document.createElement("span");n.textContent=" "+r.name;const t=document.createElement("p");t.textContent=r.comment||"";d.append(s,n,t);box.append(d)});$("rvs").style.display=""}).catch(()=>{});
+}
+function missing(){$("nfT").textContent=TX.nf;$("nfA").textContent=TX.back;$("nf").style.display=""}
+["logo","crH","nfA"].forEach(i=>$(i).href=HOME);document.querySelector(".cart").href=HOME+"#cart";$("cartLbl").textContent=TX.cart;$("crH").textContent=TX.home;$("brand").textContent=(FRL?CONFIG.brandFr:CONFIG.brand)||"";
+$("ft").textContent="© "+new Date().getFullYear()+" "+$("brand").textContent;
+cnt();
+loadRemote().then(()=>{
+  $("brand").textContent=(FRL?CONFIG.brandFr:CONFIG.brand)||"";$("ft").textContent="© "+new Date().getFullYear()+" "+$("brand").textContent;
+  const p=PRODUCTS.find(x=>x.slug===SLUG);p?show(p):missing();
+}).catch(missing);
+</script></body></html>
