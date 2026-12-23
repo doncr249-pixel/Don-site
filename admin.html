@@ -226,12 +226,13 @@ async function loadOrders(){
     const MSG={new:"تم استلام طلبك",confirmed:"تم تأكيد طلبك",shipped:"طلبك في الطريق إليك",delivered:"تم تسليم طلبك. شكرا لثقتك",cancelled:"تم إلغاء طلبك",returned:"تم تسجيل إرجاع طلبك"};
     const base=location.href.split("?")[0].replace(/admin\.html.*$/,"");
     const wa=h("a",{class:"b g",style:"text-decoration:none;display:inline-block",target:"_blank",rel:"noopener",href:"https://wa.me/"+intl(o.phone)+"?text="+encodeURIComponent("السلام عليكم "+o.name+"، "+MSG[o.status]+" (رقم #"+o.id+")."+(o.tracking_code?" رقم التتبع: "+o.tracking_code+".":"")+"\nتتبع طلبك: "+base+"track.html?o="+o.id)},"واتساب");
+    const mp=(o.payment==="online"&&!o.paid)?h("button",{class:"b g",onclick:async()=>{if(!confirm("تأكيد استلام الدفع للطلب #"+o.id+"؟"))return;try{const body={paid:true,paid_at:new Date().toISOString()};if(o.status==="new")body.status="confirmed";await api("orders?id=eq."+o.id,{method:"PATCH",body:JSON.stringify(body)});msg("تم تأكيد الدفع #"+o.id);showApp()}catch(e){msg(e.message,true)}}},"✅ تأكيد الدفع"):"";
     const blk=ROLE!=="owner"?"":h("button",{class:"b r",onclick:async()=>{if(!confirm("حظر الرقم "+o.phone+" من الطلب؟"))return;try{await api("blocked_phones?on_conflict=phone",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({phone:o.phone,reason:"order #"+o.id})});msg("تم حظر "+o.phone)}catch(e){msg(e.message,true)}}},"حظر الرقم");
     return h("div",{class:"o"},
       h("div",{class:"row"},cb,h("b",{},"#"+o.id),h("span",{},o.name),h("a",{href:"tel:"+o.phone},o.phone),h("span",{},o.wilaya),h("b",{},fmt(o.total)),h("span",{class:"muted"},(o.payment==="cod"?"عند الاستلام":"إلكتروني")+" · "+(o.delivery==="desk"?"مكتب":"منزل")+(o.discount?" · خصم "+o.discount+(o.coupon?" ("+o.coupon+")":""):"")),o.payment==="online"?h("span",{class:o.paid?"paid":"badge"},o.paid?"💳 مدفوع":"في انتظار الدفع"):"",(bad[o.phone]-((o.status==="cancelled"||o.status==="returned")?1:0))>0?h("span",{class:"badge"},"⚠️ "+(bad[o.phone]-((o.status==="cancelled"||o.status==="returned")?1:0))+" طلب ملغى/مرتجع آخر لنفس الرقم"):"",sel),
       h("div",{class:"muted"},new Date(o.created_at).toLocaleString("fr-DZ")+" · "+o.address),
       h("div",{},o.items.map(i=>i.name+" × "+i.q).join("، ")),
-      h("div",{class:"row",style:"margin-top:6px"},note,trk,sv,wa,blk));
+      h("div",{class:"row",style:"margin-top:6px"},note,trk,sv,wa,mp,blk));
   }
   [q,fs,fw].forEach(e=>{e.oninput=draw;e.onchange=draw});
   draw();
@@ -416,6 +417,12 @@ async function loadSettings(){
   const stCur=h("select",{},[["usd","دولار USD"],["eur","أورو EUR"]].map(([v,l])=>{const o=h("option",{value:v},l);if((cur.stripe_currency||"usd")===v)o.selected=true;return o}));
   const stRate=h("input",{type:"number",min:"1",step:"any",dir:"ltr",value:cur.stripe_rate||"",placeholder:"مثال: 250 (كم دينار = 1 دولار)"});
   const hook="https://"+(CONFIG.supabaseUrl.replace(/^https:\/\//,""))+"/functions/v1/pay-webhook";
+  const rdId=h("input",{value:cur.redot_id||"",dir:"ltr",placeholder:"RedotPay ID تاعك"});
+  const rdRate=h("input",{type:"number",min:"1",step:"any",dir:"ltr",value:cur.redot_rate||"",placeholder:"سعر الصرف (دج = 1 دولار)، يستعمل سعر Stripe إذا تركته فارغ"});
+  const redotCard=h("div",{class:"card"},h("b",{},"RedotPay (تحويل يدوي بالدولار)"),
+    h("div",{class:"muted",style:"margin:4px 0 8px"},"الزبون يختار RedotPay، يشوف المبلغ بالدولار والـ ID تاعك، يحوّل ويبعثلك صورة الوصل في واتساب. بعد ما تتأكد، اضغط «✅ تأكيد الدفع» في الطلب. اتركو فارغ لإخفاء الخيار."),
+    h("label",{class:"muted"},"RedotPay ID"),rdId,h("div",{style:"height:6px"}),h("label",{class:"muted"},"سعر الصرف"),rdRate,h("div",{style:"height:10px"}),
+    h("button",{class:"b",onclick:async()=>{try{const id=rdId.value.trim();if(id&&!/^[0-9A-Za-z_.@-]{3,40}$/.test(id))return msg("الـ ID غير صالح",true);if(id&&!(Number(rdRate.value)>0||Number(cur.stripe_rate)>0))return msg("اكتب سعر الصرف",true);await putSet({redot_id:id,redot_rate:String(Number(rdRate.value)||"")});msg("تم الحفظ")}catch(e){msg(e.message,true)}}},"حفظ"));
   const payCard=h("div",{class:"card"},h("b",{},"الدفع الإلكتروني"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"من لوحة Chargily خذ المفتاح السري. الإشعار التلقائي (Webhook) يُضبط في الطلب نفسه، ما يلزمش تحط رابط. الدفع الحقيقي يتطلب حساب Chargily مفعّل."),
     h("label",{class:"muted"},"الوضع"),payMode,h("div",{style:"height:6px"}),h("label",{class:"muted"},"Test / Live"),cMode,h("div",{style:"height:8px"}),ck.el,
@@ -451,7 +458,7 @@ async function loadSettings(){
   const conn=h("div",{class:"card"},h("b",{},"ربط Supabase"),h("div",{class:"muted",dir:"ltr",style:"margin:6px 0"},CONFIG.supabaseUrl),h("button",{class:"b g",onclick:showSetup},"تغيير الربط"));
   const ship=await shippingCard();
   const blk=await blockCard();
-  app.append(box,payCard,tsCard,ship,blk,tg,adm,conn);
+  app.append(box,payCard,redotCard,tsCard,ship,blk,tg,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

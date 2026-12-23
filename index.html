@@ -199,6 +199,7 @@ footer a{color:var(--accent)}
       <label><input type="radio" name="pay" value="cod" checked><span>💵 عند الاستلام</span></label>
       <label id="payOnL"><input type="radio" name="pay" value="online"><span>💳 بطاقة ذهبية / CIB</span></label>
       <label id="payCardL" style="display:none"><input type="radio" name="pay" value="card"><span>💳 Google Pay / بطاقة دولية</span></label>
+      <label id="payRedotL" style="display:none"><input type="radio" name="pay" value="redot"><span>💳 RedotPay (USD)</span></label>
     </div>
     <div id="usdNote" style="display:none;font-size:13px;color:#555;margin-top:6px;text-align:center" dir="ltr"></div>
     <input id="website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
@@ -294,7 +295,7 @@ function renderDelivery(){
 function refreshModal(){renderDelivery();const t=totals();$("mShip").textContent=shipText(t);$("mTotal").textContent=money(t.total);updUsd();
   $("mDiscRow").style.display=t.disc?"":"none";$("mDisc").textContent="-"+money(t.disc)}
 function updUsd(){const n=$("usdNote"),c=document.querySelector('input[name="pay"]:checked');
-  if(!n)return;if(c&&c.value==="card"&&CONFIG.stripeRate>0){n.style.display="";n.textContent="≈ "+(totals().total/CONFIG.stripeRate).toFixed(2)+" "+CONFIG.stripeCur.toUpperCase()}else n.style.display="none"}
+  if(!n)return;const rt=c&&c.value==="redot"?(CONFIG.redotRate||CONFIG.stripeRate):CONFIG.stripeRate;if(c&&(c.value==="card"||c.value==="redot")&&rt>0){n.style.display="";n.textContent="≈ "+(totals().total/rt).toFixed(2)+" "+(c.value==="redot"?"USD":CONFIG.stripeCur.toUpperCase())}else n.style.display="none"}
 document.querySelectorAll('input[name="pay"]').forEach(r=>r.addEventListener("change",updUsd));
 function update(){
   save();const t=totals();
@@ -377,12 +378,14 @@ $("form").onsubmit=async e=>{
   e.preventDefault();
   const btn=e.target.querySelector('button[type=submit]');
   const payRaw=document.querySelector('input[name="pay"]:checked').value;
-  const pay=payRaw==="card"?"online":payRaw;           // في القاعدة كلاهما "online"، والمزوّد يتحدد عند إنشاء صفحة الدفع
+  const pay=(payRaw==="card"||payRaw==="redot")?"online":payRaw;           // في القاعدة كلاهما "online"، والمزوّد يتحدد عند إنشاء صفحة الدفع
   const prov=payRaw==="card"?"stripe":"chargily";
   const chOn=CONFIG.onlinePay==="chargily"||CONFIG.onlinePay==="both", stOn=CONFIG.onlinePay==="stripe"||CONFIG.onlinePay==="both";
   const dlv=curDelivery();
   if(payRaw==="online"&&!CONFIG.paymentLink&&!chOn){return alert(T("noOnline"))}
   if(payRaw==="card"&&!stOn){return alert(T("noOnline"))}
+  const usdRate=CONFIG.redotRate||CONFIG.stripeRate;
+  if(payRaw==="redot"&&!(CONFIG.redotId&&usdRate>0)){return alert(T("noOnline"))}
   if(CONFIG.turnstileKey&&!tsToken){return alert(errMsg("التحقق الأمني مطلوب"))}
   if($("website").value){cart=[];update();closeAll();$("form").reset();return}   // فخ للروبوتات
   let t=totals();let orderNo="";
@@ -404,17 +407,21 @@ $("form").onsubmit=async e=>{
   const lines=cart.map(i=>`• ${pn(P(i.id))} × ${i.q} = ${money(P(i.id).price*i.q)}`).join("\n");
   const dl=Object.keys(RATES).length?`\n${T("waDelivery")}: ${dlv==="desk"?T("desk"):T("home")}`:"";
   const dsc=t.disc?`${T("discount")}: -${money(t.disc)}\n`:"";
-  const msg=`${T("waNew")}${orderNo?" #"+orderNo:""}\n${lines}\n${dsc}${T("waShip")}: ${t.ship?money(t.ship):T("free")}${dl}\n${T("waTotal")}: ${money(t.total)}\n\n${T("waName")}: ${$("name").value}\n${T("waPhone")}: ${$("phone").value}\n${T("waWilaya")}: ${$("wilaya").value}\n${T("waAddr")}: ${$("addr").value}\n${T("waPay")}: ${pay==="cod"?T("payCod"):T("payOnline")}`;
+  const msg=`${T("waNew")}${orderNo?" #"+orderNo:""}\n${lines}\n${dsc}${T("waShip")}: ${t.ship?money(t.ship):T("free")}${dl}\n${T("waTotal")}: ${money(t.total)}\n\n${T("waName")}: ${$("name").value}\n${T("waPhone")}: ${$("phone").value}\n${T("waWilaya")}: ${$("wilaya").value}\n${T("waAddr")}: ${$("addr").value}\n${T("waPay")}: ${pay==="cod"?T("payCod"):payRaw==="redot"?T("payRedot")+" ≈ "+(t.total/usdRate).toFixed(2)+" USD":T("payOnline")}`;
   const wa="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg);
   track("Purchase",{value:t.total,currency:"DZD"});
   const phoneVal=$("phone").value.trim();
   cart=[];coupon=null;setCpMsg("");$("coupon").value="";update();closeAll();$("form").reset();
-  if(pay==="online"&&(prov==="stripe"?stOn:chOn)&&orderNo){
+  if(pay==="online"&&payRaw!=="redot"&&(prov==="stripe"?stOn:chOn)&&orderNo){
     try{
       alert(T("paying"));
       const r=await SB.fn("pay-create",{order_id:orderNo,phone:phoneVal,return_url:location.href.split("#")[0].replace(/[^/]*$/,"")+"track.html",locale:LANG,provider:prov});
       location.href=r.checkout_url;return;
     }catch(e){alert(T("payFail"));location.href=wa;return}
+  }
+  if(payRaw==="redot"){
+    alert(T("redotInfo",(t.total/usdRate).toFixed(2)+" USD",CONFIG.redotId));
+    location.href=wa;return;
   }
   if(pay==="online"&&CONFIG.paymentLink){
     if(!orderNo)window.open(wa,"_blank");
