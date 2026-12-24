@@ -25,7 +25,11 @@ for r in rows:
     seen.add(slug)
     o = {"id": r["id"], "slug": slug, "name": r["name"], "desc": r.get("descr") or "", "cat": r.get("cat") or "",
          "price": r["price"], "e": r.get("emoji") or "🛍️"}
-    if r.get("old_price"): o["old"] = r["old_price"]
+    vs = [v for v in (r.get("variants") or []) if isinstance(v, dict) and v.get("label") and isinstance(v.get("price"), (int, float))]
+    if vs:
+        o["price"] = min(v["price"] for v in vs if v.get("in", True) is not False) if any(v.get("in", True) is not False for v in vs) else min(v["price"] for v in vs)
+        o["var"] = [{"label": v["label"], "price": v["price"]} for v in vs]
+    elif r.get("old_price"): o["old"] = r["old_price"]
     if r.get("image_url"): o["img"] = r["image_url"]
     if r.get("name_fr"): o["nfr"], o["dfr"], o["cfr"] = r["name_fr"], r.get("descr_fr") or "", r.get("cat_fr") or ""
     out.append(o)

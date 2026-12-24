@@ -352,10 +352,30 @@ async function loadProducts(){
       if(!up.files[0])return;
       try{msg("جاري رفع الصورة...");f.image_url.value=await uploadImage(up.files[0]);msg("تم رفع الصورة. اضغط حفظ لتثبيتها")}catch(e){msg(e.message,true)}
     };
+    // خيارات المنتج (حجم/لون...): كل خيار له سعر ومخزون. إذا زدت خيارات، سعر المنتج يصير "من أقل سعر"
+    const vars=(Array.isArray(p.variants)?p.variants:[]).map(v=>({...v}));
+    const vLab=h("input",{value:p.variant_label||"",placeholder:"عنوان الخيارات: الحجم، اللون..."});
+    const vLabFr=h("input",{value:p.variant_label_fr||"",placeholder:"Titre : Taille, Couleur...",dir:"ltr"});
+    const vrows=h("div",{});
+    const drawVars=()=>{vrows.replaceChildren();vars.forEach((v,ix)=>{
+      const mk=(k,ph,type,w)=>{const i=h("input",{value:v[k]??"",placeholder:ph,type:type||"text",style:"width:"+w+"px;min-width:0"});i.oninput=()=>{v[k]=type==="number"?(i.value===""?null:Number(i.value)):i.value};return i};
+      const inb=h("input",{type:"checkbox"});inb.checked=v.in!==false;inb.onchange=()=>{v.in=inb.checked};
+      vrows.append(h("div",{class:"row",style:"margin-top:6px;gap:6px"},mk("label","الاسم (250 مل)",null,120),mk("label_fr","Nom (FR)",null,100),mk("price","السعر","number",80),mk("old","قديم","number",70),mk("stock","مخزون","number",70),h("label",{},inb," متوفر"),h("button",{class:"b r",type:"button",onclick:()=>{vars.splice(ix,1);drawVars()}},"✕")))})};
+    drawVars();
+    const vbox=h("div",{style:"margin-top:10px;padding:8px;border:1px dashed #bbb;border-radius:10px"},h("b",{},"خيارات المنتج (اختياري)"),
+      h("div",{class:"muted"},"مثال: 100 مل بـ 1200، 250 مل بـ 2500. الزبون لازم يختار خيار. المخزون الفارغ = غير محدود، ومخزون المنتج الأساسي يتجاهل."),
+      h("div",{class:"row",style:"margin-top:6px"},vLab,vLabFr),vrows,
+      h("button",{class:"b g",type:"button",style:"margin-top:6px",onclick:()=>{if(vars.length>=20)return msg("الحد الأقصى 20 خيار",true);let n=1;while(vars.some(v=>v.id==="v"+n))n++;vars.push({id:"v"+n,label:"",label_fr:"",price:null,old:null,stock:null,in:true});drawVars()}},"+ خيار"));
+    const readVars=()=>{const out=[];for(const v of vars){const label=String(v.label||"").trim();const price=Number(v.price);
+      if(!label||!Number.isFinite(price)||price<0||v.price===null||v.price===""){msg("كل خيار يحتاج اسم وسعر",true);return null}
+      out.push({id:v.id,label,label_fr:String(v.label_fr||"").trim(),price:Math.round(price),old:Number(v.old)>0?Math.round(Number(v.old)):null,stock:v.stock===null||v.stock===undefined||v.stock===""?null:Math.max(0,Math.round(Number(v.stock))),in:v.in!==false})}return out};
     const act=h("input",{type:"checkbox"});act.checked=p.active!==false;
     const stk=h("input",{type:"checkbox"});stk.checked=p.in_stock!==false;
     const save=h("button",{class:"b",onclick:async()=>{
       const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),image_url:f.image_url.value.trim()||null,active:act.checked,in_stock:stk.checked,stock:f.stock.value===""?null:Math.max(0,parseInt(f.stock.value,10)||0),name_fr:f.name_fr.value.trim()||null,descr_fr:f.descr_fr.value.trim()||null,cat_fr:f.cat_fr.value.trim()||null};
+      const vs=readVars();if(vs===null)return;
+      body.variants=vs;body.variant_label=vLab.value.trim();body.variant_label_fr=vLabFr.value.trim();
+      if(vs.length){body.price=Math.min(...vs.map(v=>v.price));body.old_price=null}
       if(!body.name||!body.slug||isNaN(body.price)){return msg("الاسم والرابط (slug) والسعر ضروريين",true)}
       if(body.image_url&&!/^https:\/\//.test(body.image_url)){return msg("رابط الصورة لازم يبدا بـ https://",true)}
       try{
@@ -367,6 +387,7 @@ async function loadProducts(){
     const del=p.id?h("button",{class:"b r",onclick:async()=>{if(!confirm("حذف "+p.name+"؟ الأحسن تخفيه بدل الحذف."))return;try{await api("products?id=eq."+p.id,{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"حذف"):"";
     return h("div",{class:"o"},
       h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug),field("رابط الصورة",f.image_url),field("رفع صورة",up),field("الكمية بالمخزون",f.stock),field("الاسم بالفرنسية",f.name_fr),field("الوصف بالفرنسية",f.descr_fr),field("الفئة بالفرنسية",f.cat_fr)),
+      vbox,
       h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del));
   }
   list.forEach(p=>box.append(editor(p)));

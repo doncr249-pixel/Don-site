@@ -74,6 +74,7 @@ for p in P:
 <p>{desc} · {html.escape(p['cat'])}</p>
 <div class="price">{fmt(p['price'])}{old}</div>
 <ul><li>توصيل لـ 58 ولاية</li><li>الدفع عند الاستلام أو بالبطاقة</li><li>استبدال إذا وصلك المنتج فيه مشكل</li></ul>
+<div id="vars"></div>
 <button class="btn b1" id="add">أضف للسلة</button>
 <a class="btn b2" id="wa" href="#" target="_blank" rel="noopener">💬 اطلب عبر واتساب</a>
 <button class="btn" id="share" type="button" style="background:#fff;border:1px solid #1f6f5c;color:#1f6f5c">📤 شارك مع صاحبك</button>
@@ -92,13 +93,13 @@ for p in P:
 <script>
 const PID={p['id']};
 function cnt(){{try{{const c=JSON.parse(localStorage.getItem("cart")||"[]");document.getElementById("count").textContent=c.reduce((s,i)=>s+i.q,0)}}catch(e){{}}}}
-document.getElementById("add").onclick=()=>{{let c=[];try{{c=JSON.parse(localStorage.getItem("cart")||"[]")}}catch(e){{}}
-const i=c.find(x=>x.id===PID);i?i.q++:c.push({{id:PID,q:1}});try{{localStorage.setItem("cart",JSON.stringify(c))}}catch(e){{}}
-const p=PRODUCTS.find(x=>x.id===PID);track("AddToCart",{{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product"}});location.href="../#cart"}};
+document.getElementById("add").onclick=()=>{{if(!addToStoredCart(PID))return;
+const p=PRODUCTS.find(x=>x.id===PID);track("AddToCart",{{value:(getVar(p,SELV)||p).price,currency:"DZD",content_ids:[String(PID)],content_type:"product"}});location.href="../#cart"}};
 function setWa(){{const p=PRODUCTS.find(x=>x.id===PID);if(!p)return;document.getElementById("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(T("waHello")+pn(p)+" ("+pd(p)+")")}}
 function sync(){{const p=PRODUCTS.find(x=>x.id===PID);if(!p)return;
 const pr=document.querySelector(".price");if(pr){{pr.textContent=money(p.price);if(p.old){{const o=document.createElement("span");o.className="old";o.textContent=money(p.old);pr.append(o)}}}}
 if(p.img){{const d=document.querySelector(".pic");const im=document.createElement("img");im.src=p.img;im.alt=p.name;im.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:12px";d.textContent="";d.append(im)}}
+initVariants(p);
 if(p.inStock===false){{const b=document.getElementById("add");b.disabled=true;b.textContent=T("soldOut");b.style.opacity=".5"}}}}
 function showReviews(){{loadReviews(PID).then(rs=>{{if(!rs.length)return;document.getElementById("rvh").textContent=T("reviews")+" ("+(rs.reduce((a,r)=>a+r.rating,0)/rs.length).toFixed(1)+"/5)";const box=document.getElementById("rv");box.replaceChildren();rs.forEach(r=>{{const d=document.createElement("div");d.style.cssText="background:#fff;border-radius:10px;padding:10px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(0,0,0,.06)";const t=document.createElement("div");t.textContent=stars(r.rating)+"  "+r.name;t.style.color="#c98a1a";const p=document.createElement("div");p.textContent=r.body||"";d.append(t,p);box.append(d)}});document.getElementById("rvs").style.display=""}})}}
 setWa();loadRemote().then(()=>{{setWa();sync();showReviews()}});

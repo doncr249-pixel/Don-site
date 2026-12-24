@@ -31,6 +31,7 @@ footer{background:#164f41;color:#fff;text-align:center;padding:22px 16px;font-si
 <p id="ds"></p>
 <div class="price" id="pr"></div>
 <ul id="pts"></ul>
+<div id="vars"></div>
 <button class="btn b1" id="add"></button>
 <a class="btn b2" id="wa" href="#" target="_blank" rel="noopener"></a>
 <button class="btn" id="share" type="button" style="background:#fff;border:1px solid #1f6f5c;color:#1f6f5c"></button>
@@ -61,9 +62,9 @@ function show(p){
   TX.pts.forEach(t=>{const li=document.createElement("li");li.textContent=t;$("pts").append(li)});
   const b=$("add");b.textContent=TX.add;
   if(p.inStock===false){b.disabled=true;b.textContent=T("soldOut");b.style.opacity=".5"}
-  else b.onclick=()=>{let c=[];try{c=JSON.parse(localStorage.getItem("cart")||"[]")}catch(e){}
-    const i=c.find(x=>x.id===PID);i?i.q++:c.push({id:PID,q:1});try{localStorage.setItem("cart",JSON.stringify(c))}catch(e){}
-    track("AddToCart",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product"});location.href=HOME+"#cart"};
+  else b.onclick=()=>{if(!addToStoredCart(PID))return;
+    track("AddToCart",{value:(getVar(p,SELV)||p).price,currency:"DZD",content_ids:[String(PID)],content_type:"product"});location.href=HOME+"#cart"};
+  initVariants(p);
   $("wa").textContent=TX.wa;$("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(T("waHello")+nm+" ("+ds+")");
   $("share").textContent=TX.share;if(typeof initShare==="function")initShare();
   $("box").style.display="";

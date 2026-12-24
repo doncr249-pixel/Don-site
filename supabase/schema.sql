@@ -22,6 +22,13 @@ create table if not exists public.products (
   cat_fr text not null default '',
   created_at timestamptz not null default now()
 );
+-- خيارات المنتج (الحجم/اللون...): [{"id":"v1","label":"250 مل","label_fr":"250 ml","price":1500,"old":1800,"stock":null,"in":true}]
+alter table public.products add column if not exists variants jsonb not null default '[]'::jsonb;
+alter table public.products add column if not exists variant_label text not null default '';
+alter table public.products add column if not exists variant_label_fr text not null default '';
+do $$ begin
+  alter table public.products add constraint products_variants_chk check (jsonb_typeof(variants) = 'array' and jsonb_array_length(variants) <= 20);
+exception when duplicate_object then null; end $$;
 
 create table if not exists public.settings (
   key text primary key,
@@ -236,6 +243,15 @@ revoke all on function public.track_order(bigint, text) from public;
 grant execute on function public.track_order(bigint, text) to anon, authenticated;
 
 -- ---------- ترجيع المخزون عند إلغاء أو إرجاع طلب ----------
+create or replace function public.adjust_variant_stock(p_pid bigint, p_vid text, p_delta int) returns void
+language sql security definer set search_path = public as $$
+  update public.products set variants = (
+    select coalesce(jsonb_agg(case when v->>'id' = p_vid and nullif(v->>'stock','') is not null
+             then jsonb_set(v, '{stock}', to_jsonb(greatest(0, (v->>'stock')::int + p_delta))) else v end order by ord), '[]'::jsonb)
+    from jsonb_array_elements(variants) with ordinality as t(v, ord))
+  where id = p_pid $$;
+revoke all on function public.adjust_variant_stock(bigint, text, int) from public, anon, authenticated;
+
 create or replace function public.orders_restock() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare it jsonb; was boolean; is_now boolean;
@@ -244,10 +260,14 @@ begin
   is_now := new.status in ('cancelled','returned');
   if was = is_now then return new; end if;
   for it in select value from jsonb_array_elements(new.items) loop
-    update public.products
-      set stock = case when is_now then stock + (it->>'q')::int
-                       else greatest(0, stock - (it->>'q')::int) end
-      where id = (it->>'id')::bigint and stock is not null;
+    if nullif(it->>'v','') is not null then
+      perform public.adjust_variant_stock((it->>'id')::bigint, it->>'v', case when is_now then (it->>'q')::int else -(it->>'q')::int end);
+    else
+      update public.products
+        set stock = case when is_now then stock + (it->>'q')::int
+                         else greatest(0, stock - (it->>'q')::int) end
+        where id = (it->>'id')::bigint and stock is not null;
+    end if;
   end loop;
   return new;
 end $$;
@@ -540,7 +560,7 @@ grant execute on function public.check_coupon(text,integer) to anon, authenticat
 -- ---------- سلة متروكة ----------
 create or replace function public.save_cart(p_name text, p_phone text, p_items jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare it jsonb; pr public.products%rowtype; q int; lines jsonb := '[]'; tot int := 0; ip text := public.client_ip(); n int;
+declare it jsonb; pr public.products%rowtype; q int; lines jsonb := '[]'; tot int := 0; ip text := public.client_ip(); n int; vr jsonb;
 begin
   if coalesce(p_phone,'') !~ '^0[5-7][0-9]{8}$' or jsonb_typeof(p_items) <> 'array'
      or jsonb_array_length(p_items) not between 1 and 30 then return; end if;
@@ -551,8 +571,12 @@ begin
     select * into pr from public.products where id = (it->>'id')::bigint and active;
     if found then
       q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
-      tot := tot + pr.price * q;
-      lines := lines || jsonb_build_object('id', pr.id, 'name', pr.name, 'q', q);
+      vr := null;
+      if jsonb_array_length(pr.variants) > 0 then
+        select v into vr from jsonb_array_elements(pr.variants) v where v->>'id' = it->>'v';
+      end if;
+      tot := tot + coalesce((vr->>'price')::int, pr.price) * q;
+      lines := lines || jsonb_build_object('id', pr.id, 'name', pr.name || coalesce(' - ' || (vr->>'label'), ''), 'q', q);
     end if;
   end loop;
   if jsonb_array_length(lines) = 0 then return; end if;
@@ -574,7 +598,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   it jsonb; pr public.products%rowtype; rate public.shipping_rates%rowtype; cp public.coupons%rowtype;
   q int; sub int := 0; disc int := 0; ship int; fee int; free_from int;
-  max_day int; max_hour int; max_ip int; cnt int; wil int;
+  max_day int; max_hour int; max_ip int; cnt int; wil int; vr jsonb; unit int;
   lines jsonb := '[]'::jsonb; oid bigint; caller_ip text; svc boolean := coalesce(auth.role(),'') = 'service_role';
 begin
   if not svc and coalesce((select value from public.settings where key = 'turnstile_site_key'), '') <> '' then
@@ -614,12 +638,23 @@ begin
     if not found then raise exception 'منتج غير متوفر'; end if;
     if not pr.in_stock then raise exception 'نفذت الكمية: %', pr.name; end if;
     q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
-    if pr.stock is not null then
+    vr := null; unit := pr.price;
+    if jsonb_array_length(pr.variants) > 0 then
+      select v into vr from jsonb_array_elements(pr.variants) v where v->>'id' = it->>'v';
+      if vr is null then raise exception 'اختر خيار المنتج: %', pr.name; end if;
+      if coalesce((vr->>'in')::boolean, true) is false then raise exception 'نفذت الكمية: % (%)', pr.name, vr->>'label'; end if;
+      unit := (vr->>'price')::int;
+      if nullif(vr->>'stock','') is not null then
+        if (vr->>'stock')::int < q then raise exception 'الكمية المتوفرة من % (%) هي %', pr.name, vr->>'label', vr->>'stock'; end if;
+        perform public.adjust_variant_stock(pr.id, vr->>'id', -q);
+      end if;
+    elsif pr.stock is not null then
       if pr.stock < q then raise exception 'الكمية المتوفرة من % هي %', pr.name, pr.stock; end if;
       update public.products set stock = stock - q where id = pr.id;
     end if;
-    sub := sub + pr.price * q;
-    lines := lines || jsonb_build_object('id', pr.id, 'name', pr.name, 'price', pr.price, 'q', q);
+    sub := sub + unit * q;
+    lines := lines || (jsonb_build_object('id', pr.id, 'name', pr.name, 'price', unit, 'q', q)
+             || case when vr is null then '{}'::jsonb else jsonb_build_object('v', vr->>'id', 'vl', vr->>'label') end);
   end loop;
 
   if coalesce(trim(p_coupon),'') <> '' then

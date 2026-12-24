@@ -93,13 +93,13 @@ const I18N={
     shipCalc:"حسب الولاية",noOnline:"الدفع الإلكتروني غير مفعّل بعد. اختار الدفع عند الاستلام.",sending:"جاري تسجيل الطلب...",confirm:"تأكيد الطلب",
     done:n=>"تم تسجيل طلبك"+(n?" رقم #"+n:"")+". اضغط موافق لتأكيده عبر واتساب.",home:"للمنزل",desk:"للمكتب",
     waNew:"طلب جديد 🛒",waShip:"التوصيل",waTotal:"الإجمالي",waName:"الاسم",waPhone:"الهاتف",waWilaya:"الولاية",waAddr:"العنوان",waPay:"الدفع",
-    waDelivery:"نوع التوصيل",coupon:"كود الخصم",couponApply:"تطبيق",couponBad:"كود غير صالح أو منتهي",couponOk:d=>"تم الخصم: -"+d,discount:"الخصم",fsBar:n=>"بقي "+n+" للتوصيل المجاني",fsDone:"🎉 التوصيل مجاني",upsell:"قد يعجبك أيضا",reviews:"آراء الزبائن",noReviews:"لا توجد آراء بعد",paying:"جاري تحويلك لصفحة الدفع...",payFail:"تعذر فتح صفحة الدفع. سنكمل الطلب عبر واتساب.",payCod:"عند الاستلام",payOnline:"إلكتروني",payRedot:"RedotPay (دولار)",redotInfo:(a,id)=>"لإتمام الطلب حوّل "+a+" إلى RedotPay ID: "+id+"\nثم ابعث صورة وصل التحويل في واتساب (سنفتحه لك الآن) وسنؤكد طلبك.",
+    waDelivery:"نوع التوصيل",coupon:"كود الخصم",couponApply:"تطبيق",couponBad:"كود غير صالح أو منتهي",couponOk:d=>"تم الخصم: -"+d,discount:"الخصم",fsBar:n=>"بقي "+n+" للتوصيل المجاني",fsDone:"🎉 التوصيل مجاني",upsell:"قد يعجبك أيضا",choose:"اختر",reviews:"آراء الزبائن",noReviews:"لا توجد آراء بعد",paying:"جاري تحويلك لصفحة الدفع...",payFail:"تعذر فتح صفحة الدفع. سنكمل الطلب عبر واتساب.",payCod:"عند الاستلام",payOnline:"إلكتروني",payRedot:"RedotPay (دولار)",redotInfo:(a,id)=>"لإتمام الطلب حوّل "+a+" إلى RedotPay ID: "+id+"\nثم ابعث صورة وصل التحويل في واتساب (سنفتحه لك الآن) وسنؤكد طلبك.",
     waProduct:(n,d)=>"السلام عليكم، حاب نطلب: "+n+" ("+d+")",social:{instagram:"انستغرام",facebook:"فيسبوك",tiktok:"تيك توك"}},
   fr:{waHello:"Bonjour, je souhaite commander : ",cur:"DA",all:"Tout",add:"Ajouter au panier",soldOut:"Épuisé",left:n=>"Plus que "+n,empty:"Panier vide",free:"Gratuit",pickWilaya:"Choisir la wilaya",
     shipCalc:"selon la wilaya",noOnline:"Paiement en ligne non activé. Choisissez le paiement à la livraison.",sending:"Enregistrement...",confirm:"Confirmer la commande",
     done:n=>"Commande"+(n?" n°"+n:"")+" enregistrée. Appuyez sur OK pour la confirmer sur WhatsApp.",home:"À domicile",desk:"Au bureau (point relais)",
     waNew:"Nouvelle commande 🛒",waShip:"Livraison",waTotal:"Total",waName:"Nom",waPhone:"Téléphone",waWilaya:"Wilaya",waAddr:"Adresse",waPay:"Paiement",
-    waDelivery:"Type de livraison",coupon:"Code promo",couponApply:"Appliquer",couponBad:"Code invalide ou expiré",couponOk:d=>"Réduction : -"+d,discount:"Réduction",fsBar:n=>"Plus que "+n+" pour la livraison gratuite",fsDone:"🎉 Livraison gratuite",upsell:"Vous aimerez aussi",reviews:"Avis clients",noReviews:"Aucun avis pour le moment",paying:"Redirection vers le paiement...",payFail:"Impossible d’ouvrir le paiement. Nous continuons via WhatsApp.",payCod:"À la livraison",payOnline:"En ligne",payRedot:"RedotPay (USD)",redotInfo:(a,id)=>"Pour finaliser, envoyez "+a+" vers RedotPay ID : "+id+"\nPuis envoyez la photo du reçu sur WhatsApp (ouverture maintenant) et nous confirmerons votre commande.",
+    waDelivery:"Type de livraison",coupon:"Code promo",couponApply:"Appliquer",couponBad:"Code invalide ou expiré",couponOk:d=>"Réduction : -"+d,discount:"Réduction",fsBar:n=>"Plus que "+n+" pour la livraison gratuite",fsDone:"🎉 Livraison gratuite",upsell:"Vous aimerez aussi",choose:"Choisir",reviews:"Avis clients",noReviews:"Aucun avis pour le moment",paying:"Redirection vers le paiement...",payFail:"Impossible d’ouvrir le paiement. Nous continuons via WhatsApp.",payCod:"À la livraison",payOnline:"En ligne",payRedot:"RedotPay (USD)",redotInfo:(a,id)=>"Pour finaliser, envoyez "+a+" vers RedotPay ID : "+id+"\nPuis envoyez la photo du reçu sur WhatsApp (ouverture maintenant) et nous confirmerons votre commande.",
     waProduct:(n,d)=>"Bonjour, je souhaite commander : "+n+" ("+d+")",social:{instagram:"Instagram",facebook:"Facebook",tiktok:"TikTok"}}
 };
 const T=(k,...a)=>{const v=I18N[LANG][k]!==undefined?I18N[LANG][k]:I18N.ar[k];return typeof v==="function"?v(...a):v};
@@ -178,6 +178,42 @@ function applySettings(rows){
   ["instagram","facebook","tiktok"].forEach(k=>{if(m[k]&&/^https:\/\//.test(m[k]))CONFIG.social[k]=m[k]});
 }
 let _remote;
+/* ===== خيارات المنتج (الحجم/اللون): كل خيار له سعر ومخزون ===== */
+function cleanVariants(a){
+  if(!Array.isArray(a))return[];
+  return a.filter(v=>v&&typeof v.id==="string"&&/^[a-z0-9_-]{1,20}$/i.test(v.id)&&Number.isFinite(Number(v.price))).slice(0,20).map(v=>({id:v.id,label:String(v.label||"").slice(0,60),label_fr:String(v.label_fr||"").slice(0,60),price:Number(v.price),old:Number(v.old)>0?Number(v.old):undefined,stock:v.stock==null||v.stock===""?null:Math.max(0,Number(v.stock)||0),in:v.in!==false}));
+}
+const vl=v=>LANG==="fr"&&v.label_fr?v.label_fr:v.label;
+const vAvail=v=>v.in!==false&&(v.stock==null||v.stock>0);
+const vMax=v=>v.stock==null?20:Math.max(0,Math.min(20,v.stock));
+const getVar=(p,id)=>p&&p.variants&&id?p.variants.find(v=>v.id===id):null;
+function priceFrom(p){const a=(p.variants||[]).filter(vAvail).map(v=>v.price);return a.length?Math.min(...a):p.price}
+window.SELV="";
+(function(){const st=document.createElement("style");st.textContent=".vlabel{font-weight:bold;margin:12px 0 6px}.vrow{display:flex;flex-wrap:wrap;gap:8px}.vbtn{border:1px solid #bbb;background:#fff;border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}.vbtn.on{border-color:#1f6f5c;background:#e9f3ef;color:#1f6f5c;font-weight:bold}.vbtn:disabled{opacity:.45;text-decoration:line-through;cursor:not-allowed}";document.head.appendChild(st)})();
+/* يرسم أزرار الخيارات داخل #vars ويحدّث السعر وزر الإضافة. يستعملها صفحة المنتج الثابتة والديناميكية */
+function initVariants(p){
+  const box=document.getElementById("vars");if(!box)return;box.replaceChildren();window.SELV="";
+  if(!p.variants||!p.variants.length)return;
+  const priceEl=document.querySelector(".price"),addBtn=document.getElementById("add");
+  const lab=document.createElement("div");lab.className="vlabel";lab.textContent=(LANG==="fr"?p.vLabelFr:p.vLabel)||(LANG==="fr"?"Choisir":"اختر الخيار");box.append(lab);
+  const row=document.createElement("div");row.className="vrow";box.append(row);
+  const pick=v=>{window.SELV=v.id;row.querySelectorAll(".vbtn").forEach(b=>b.classList.toggle("on",b.dataset.v===v.id));
+    if(priceEl){priceEl.textContent=money(v.price);if(v.old&&v.old>v.price){const o=document.createElement("span");o.className="old";o.textContent=money(v.old);priceEl.append(o)}}
+    if(addBtn&&p.inStock!==false){addBtn.disabled=false;addBtn.style.opacity="";addBtn.textContent=T("add")}};
+  p.variants.forEach(v=>{const b=document.createElement("button");b.type="button";b.className="vbtn";b.dataset.v=v.id;b.textContent=vl(v);b.disabled=!vAvail(v);b.onclick=()=>pick(v);row.append(b)});
+  if(priceEl)priceEl.textContent=(LANG==="fr"?"À partir de ":"من ")+money(priceFrom(p));
+  const first=p.variants.find(vAvail);
+  if(first)pick(first);else if(addBtn){addBtn.disabled=true;addBtn.style.opacity=".5";addBtn.textContent=T("soldOut")}
+}
+/* إضافة للسلة من صفحات المنتجات (تحفظ الخيار المختار) */
+function addToStoredCart(pid){
+  const p=PRODUCTS.find(x=>x.id===pid);let c=[];try{c=JSON.parse(localStorage.getItem("cart")||"[]")}catch(e){}
+  const v=window.SELV||undefined;
+  if(p&&p.variants&&p.variants.length&&!v)return false;
+  const i=c.find(x=>x.id===pid&&x.v===v);i?i.q++:c.push(v?{id:pid,v,q:1}:{id:pid,q:1});
+  try{localStorage.setItem("cart",JSON.stringify(c))}catch(e){}
+  return true;
+}
 function loadRemote(){return _remote||(_remote=_load())}
 async function _load(){
   if(!SB.on()){initTracking();return false}
@@ -185,7 +221,7 @@ async function _load(){
     const [prods,sets,rates]=await Promise.all([SB.get("products?active=eq.true&order=id"),SB.get("settings?select=key,value"),SB.get("shipping_rates?select=*").catch(()=>[])]);
     RATES={};(rates||[]).forEach(r=>{RATES[r.wilaya_code]={home:r.home,desk:r.desk}});
     if(Array.isArray(prods)&&prods.length){
-      PRODUCTS=prods.map(r=>({id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",stock:r.stock==null?null:r.stock,nameFr:r.name_fr||"",descFr:r.descr_fr||"",catFr:r.cat_fr||"",inStock:r.in_stock!==false&&(r.stock==null||r.stock>0)}));
+      PRODUCTS=prods.map(r=>({id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",stock:r.stock==null?null:r.stock,nameFr:r.name_fr||"",descFr:r.descr_fr||"",catFr:r.cat_fr||"",inStock:r.in_stock!==false&&(r.stock==null||r.stock>0)||(Array.isArray(r.variants)&&r.variants.length>0&&r.in_stock!==false),variants:cleanVariants(r.variants),vLabel:r.variant_label||"",vLabelFr:r.variant_label_fr||""}));
     }
     applySettings(sets);
     return true;

@@ -242,11 +242,15 @@ const WILAYAS_FR="Adrar,Chlef,Laghouat,Oum El Bouaghi,Batna,Béjaïa,Biskra,Béc
 const WILAYAS=LANG==="fr"?WILAYAS_FR:WILAYAS_AR;
 /* ====== الكود ====== */
 const $=id=>document.getElementById(id);
-let cart=[];
-try{cart=JSON.parse(localStorage.getItem("cart")||"[]").filter(i=>PRODUCTS.some(p=>p.id===i.id))}catch(e){}
-const save=()=>{try{localStorage.setItem("cart",JSON.stringify(cart))}catch(e){}};
+let cart=[],RAWCART=[];
+try{RAWCART=JSON.parse(localStorage.getItem("cart")||"[]").filter(i=>i&&Number.isInteger(i.id)&&i.q>0);cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id))}catch(e){}
+let REMOTE_DONE=false;
+const save=()=>{if(!REMOTE_DONE&&RAWCART.length>cart.length)return;try{localStorage.setItem("cart",JSON.stringify(cart))}catch(e){}};
 const P=id=>PRODUCTS.find(p=>p.id===id);
 const maxQty=p=>p.stock==null?20:Math.max(0,Math.min(20,p.stock));
+/* سطر السلة: السعر والاسم والحد الأقصى يتبع الخيار المختار إن وُجد */
+const unit=i=>{const p=P(i.id),v=getVar(p,i.v);return{p,v,price:v?v.price:p.price,label:v?vl(v):"",max:v?vMax(v):maxQty(p)}};
+const sameLine=(a,b)=>a.id===b.id&&(a.v||"")===(b.v||"");
 
 function applyContact(){
   $("tel").href="tel:"+CONFIG.phone;$("tel").textContent=CONFIG.phone;
@@ -278,14 +282,14 @@ function renderGrid(){
   const base=LANG==="fr"?"../p/":"p/";
   PRODUCTS.filter(p=>cat==="__all"||pc(p)===cat).forEach(p=>{
     const d=document.createElement("div");d.className="p";
-    d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${money(p.price)}${p.old?`<span class="old">${money(p.old)}</span>`:""}</div><button class="add"></button></div>`;
+    d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${p.variants&&p.variants.length?(LANG==="fr"?"À partir de ":"من ")+money(priceFrom(p)):money(p.price)}${!(p.variants&&p.variants.length)&&p.old?`<span class="old">${money(p.old)}</span>`:""}</div><button class="add"></button></div>`;
     d.querySelector(".pic").href="p/"+p.slug+".html";
     {const a=document.createElement("a");a.href="p/"+p.slug+".html";a.textContent=pn(p);d.querySelector("h3").appendChild(a)}
     if(p.img){const im=document.createElement("img");im.src=thumb(p.img);im.onerror=()=>{im.onerror=null;im.src=p.img};im.alt=pn(p);im.loading="lazy";im.style.cssText="width:100%;height:100%;object-fit:cover";const pcx=d.querySelector(".pic");pcx.textContent="";pcx.style.padding="0";pcx.style.overflow="hidden";pcx.append(im)}
     d.querySelector("small").textContent=pd(p);
     if(p.stock!=null&&p.stock>0&&p.stock<=CONFIG.lowStock){const l=document.createElement("small");l.style.color="#b33";l.textContent=T("left",p.stock);d.querySelector(".price").before(l)}
-    const ab=d.querySelector(".add");ab.textContent=T("add");
-    if(p.inStock===false){ab.disabled=true;ab.textContent=T("soldOut");ab.style.opacity=".5"}else{ab.onclick=()=>{fxFly(d.querySelector(".pic"));add(p.id);openCart()}}
+    const ab=d.querySelector(".add");ab.textContent=(p.variants&&p.variants.length)?T("choose"):T("add");
+    if(p.inStock===false){ab.disabled=true;ab.textContent=T("soldOut");ab.style.opacity=".5"}else{ab.onclick=()=>{if(p.variants&&p.variants.length){location.href="p/"+p.slug+".html";return}fxFly(d.querySelector(".pic"));add(p.id);openCart()}}
     $("grid").appendChild(d);fxCard(d);
   });
 }
@@ -335,14 +339,15 @@ function fxBump(n){if(!FX.on)return;if(n>_lastCount){const c=document.getElement
   h.addEventListener("pointerleave",()=>els.forEach(el=>el.style.transform=""));
 })();
 function add(id){
-  const p=P(id),i=cart.find(x=>x.id===id);
+  const p=P(id);if(p.variants&&p.variants.length){location.href="p/"+p.slug+".html";return}   // المنتج بخيارات: يختار من صفحته
+  const i=cart.find(x=>x.id===id&&!x.v);
   if(i){if(i.q>=maxQty(p))return;i.q++}else{if(maxQty(p)<1)return;cart.push({id,q:1})}
   update();track("AddToCart",{value:p.price,currency:"DZD",content_ids:[String(id)],content_type:"product"});
 }
-function change(id,d){const i=cart.find(x=>x.id===id);if(!i)return;const p=P(id);if(d>0&&i.q>=maxQty(p))return;i.q+=d;if(i.q<=0)cart=cart.filter(x=>x.id!==id);update()}
+function change(line,d){const i=cart.find(x=>sameLine(x,line));if(!i)return;if(d>0&&i.q>=unit(i).max)return;i.q+=d;if(i.q<=0)cart=cart.filter(x=>!sameLine(x,line));update()}
 const curDelivery=()=>{const r=document.querySelector('input[name="dlv"]:checked');return r?r.value:"home"};
 function totals(){
-  const sub=cart.reduce((s,i)=>s+P(i.id).price*i.q,0);
+  const sub=cart.reduce((s,i)=>s+unit(i).price*i.q,0);
   const disc=coupon?Math.min(coupon.discount,sub):0;
   const ship=shipFor(sub-disc,$("wilaya").value,curDelivery());
   return{sub,disc,ship,total:sub-disc+(ship||0)};
@@ -373,10 +378,10 @@ function update(){
   renderFsBar(t);renderUpsell();revalidateCoupon();
   const b=$("cartBody");b.innerHTML="";
   if(!cart.length){b.innerHTML='<div class="empty">'+T("empty")+'</div>';return}
-  cart.forEach(i=>{const p=P(i.id);const d=document.createElement("div");d.className="item";
-    d.innerHTML=`<div class="e">${p.e}</div><div class="i"><b></b><div>${money(p.price)}</div></div><div class="qty"><button>+</button><span>${i.q}</span><button>−</button></div>`;
-    d.querySelector("b").textContent=pn(p);
-    const [plus,minus]=d.querySelectorAll(".qty button");plus.onclick=()=>change(i.id,1);minus.onclick=()=>change(i.id,-1);
+  cart.forEach(i=>{const u=unit(i),p=u.p;const d=document.createElement("div");d.className="item";
+    d.innerHTML=`<div class="e">${p.e}</div><div class="i"><b></b><div>${money(u.price)}</div></div><div class="qty"><button>+</button><span>${i.q}</span><button>−</button></div>`;
+    d.querySelector("b").textContent=pn(p)+(u.label?" · "+u.label:"");
+    const [plus,minus]=d.querySelectorAll(".qty button");plus.onclick=()=>change(i,1);minus.onclick=()=>change(i,-1);
     b.appendChild(d)});
 }
 function renderFsBar(t){
@@ -391,7 +396,7 @@ function renderFsBar(t){
 function renderUpsell(){
   const box=$("upsell");box.replaceChildren();
   if(!cart.length)return;
-  const others=PRODUCTS.filter(p=>p.inStock!==false&&!cart.some(i=>i.id===p.id)).slice(0,2);
+  const others=PRODUCTS.filter(p=>p.inStock!==false&&!(p.variants&&p.variants.length)&&!cart.some(i=>i.id===p.id)).slice(0,2);
   if(!others.length)return;
   const h=document.createElement("div");h.className="ush";h.textContent=T("upsell");box.append(h);
   others.forEach(p=>{
@@ -404,7 +409,7 @@ function renderUpsell(){
 let _cpTimer=null;
 function setCpMsg(t,bad){const m=$("cpMsg");m.textContent=t||"";m.style.color=bad?"#a22":"#1f6f5c"}
 async function applyCoupon(code,quiet){
-  const sub=cart.reduce((s,i)=>s+P(i.id).price*i.q,0);
+  const sub=cart.reduce((s,i)=>s+unit(i).price*i.q,0);
   if(!code||!SB.on()||!sub){coupon=null;if(!quiet)setCpMsg("");return}
   try{
     const r=await SB.rpc("check_coupon",{p_code:code,p_subtotal:sub});
@@ -432,7 +437,7 @@ function saveAbandoned(){
   const ph=$("phone").value.trim();
   if(!SB.on()||!/^0[5-7][0-9]{8}$/.test(ph)||!cart.length)return;
   const k=ph+JSON.stringify(cart);if(k===_saved)return;_saved=k;
-  SB.rpc("save_cart",{p_name:$("name").value.trim(),p_phone:ph,p_items:cart.map(i=>({id:i.id,q:i.q}))}).catch(()=>{});
+  SB.rpc("save_cart",{p_name:$("name").value.trim(),p_phone:ph,p_items:cart.map(i=>({id:i.id,q:i.q,v:i.v||undefined}))}).catch(()=>{});
 }
 $("phone").onchange=saveAbandoned;$("name").onchange=saveAbandoned;
 function openCart(){$("drawer").classList.add("show");$("ov").classList.add("show")}
@@ -461,7 +466,7 @@ $("form").onsubmit=async e=>{
   if(SB.on()){
     btn.disabled=true;btn.textContent=T("sending");
     try{
-      const args={p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q})),p_delivery:Object.keys(RATES).length?dlv:"home",p_coupon:coupon?coupon.code:null};
+      const args={p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q,v:i.v||undefined})),p_delivery:Object.keys(RATES).length?dlv:"home",p_coupon:coupon?coupon.code:null};
       const r=CONFIG.turnstileKey?await SB.fn("order",{...args,token:tsToken}):await SB.rpc("create_order",args);
       orderNo=r.id;t={sub:r.subtotal,disc:r.discount||0,ship:r.shipping,total:r.total};
     }catch(err){
@@ -472,7 +477,7 @@ $("form").onsubmit=async e=>{
     }
     btn.disabled=false;btn.textContent=T("confirm");
   }
-  const lines=cart.map(i=>`• ${pn(P(i.id))} × ${i.q} = ${money(P(i.id).price*i.q)}`).join("\n");
+  const lines=cart.map(i=>`• ${pn(unit(i).p)}${unit(i).label?" ("+unit(i).label+")":""} × ${i.q} = ${money(unit(i).price*i.q)}`).join("\n");
   const dl=Object.keys(RATES).length?`\n${T("waDelivery")}: ${dlv==="desk"?T("desk"):T("home")}`:"";
   const dsc=t.disc?`${T("discount")}: -${money(t.disc)}\n`:"";
   const msg=`${T("waNew")}${orderNo?" #"+orderNo:""}\n${lines}\n${dsc}${T("waShip")}: ${t.ship?money(t.ship):T("free")}${dl}\n${T("waTotal")}: ${money(t.total)}\n\n${T("waName")}: ${$("name").value}\n${T("waPhone")}: ${$("phone").value}\n${T("waWilaya")}: ${$("wilaya").value}\n${T("waAddr")}: ${$("addr").value}\n${T("waPay")}: ${pay==="cod"?T("payCod"):payRaw==="redot"?T("payRedot")+" ≈ "+(t.total/usdRate).toFixed(2)+" USD":T("payOnline")}`;
@@ -505,7 +510,7 @@ $("form").onsubmit=async e=>{
 };
 
 renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
-loadRemote().then(ok=>{applyContact();if(!ok)return;cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id)).map(i=>({id:i.id,q:Math.min(i.q,Math.max(1,maxQty(P(i.id))))}));renderFilters();renderGrid();update()});
+loadRemote().then(ok=>{REMOTE_DONE=true;applyContact();if(!ok){cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));update();return}cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id)&&(!getVar(P(i.id),i.v)===!i.v)&&!((P(i.id).variants||[]).length&&!i.v)).map(i=>({id:i.id,...(i.v?{v:i.v}:{}),q:Math.min(i.q,Math.max(1,unit(i).max))}));renderFilters();renderGrid();update()});
 </script>
 </body>
 </html>

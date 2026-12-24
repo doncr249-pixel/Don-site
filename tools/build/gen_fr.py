@@ -48,6 +48,7 @@ for p in P:
 <p>{html.escape(d)} · {html.escape(c)}</p>
 <div class="price">{fmt(p['price'])}{old}</div>
 <ul><li>Livraison dans les 58 wilayas</li><li>Paiement à la livraison ou par carte</li><li>Échange si le produit arrive défectueux</li></ul>
+<div id="vars"></div>
 <button class="btn b1" id="add">Ajouter au panier</button>
 <a class="btn b2" id="wa" href="#" target="_blank" rel="noopener">💬 Commander via WhatsApp</a>
 <button class="btn" id="share" type="button" style="background:#fff;border:1px solid #1f6f5c;color:#1f6f5c">📤 Partager</button>

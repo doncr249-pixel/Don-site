@@ -15,7 +15,11 @@ Deno.serve(async (req) => {
   const fr = u.searchParams.get("lang") === "fr";
 
   const H = { apikey: SVC, Authorization: `Bearer ${SVC}` };
-  const prods = await (await fetch(`${URL_}/rest/v1/products?active=eq.true&select=*&order=id.asc`, { headers: H })).json();
+  const raw = await (await fetch(`${URL_}/rest/v1/products?active=eq.true&select=*&order=id.asc`, { headers: H })).json();
+  const prods = (Array.isArray(raw) ? raw : []).map((p: any) => {
+    const vs = (Array.isArray(p.variants) ? p.variants : []).filter((v: any) => v && Number.isFinite(Number(v.price)) && v.in !== false);
+    return vs.length ? { ...p, price: Math.min(...vs.map((v: any) => Number(v.price))), old_price: null } : p;
+  });
   const st = await (await fetch(`${URL_}/rest/v1/settings?key=in.(store_name,store_name_fr)&select=key,value`, { headers: H })).json();
   const S: Record<string, string> = {};
   if (Array.isArray(st)) for (const r of st) S[r.key] = r.value;
