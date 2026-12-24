@@ -269,6 +269,7 @@ async function loadCarts(){
   const rows=await api("carts?select=*&order=updated_at.desc&limit=200");
   const box=h("div",{class:"card"},h("b",{},"السلات المتروكة"),h("div",{class:"muted",style:"margin:4px 0 8px"},"زبائن كتبوا رقمهم ولم يكملوا الطلب. تختفي السلة تلقائيا إذا أكمل الطلب."));
   if(!rows.length)box.append("ما كاين حتى سلة متروكة.");
+  box.append(h("button",{class:"b",style:"margin-bottom:8px",onclick:async()=>{if(!confirm("إرسال تذكير واتساب لكل السلات المتروكة (أكثر من ساعة، ولم تُذكَّر)؟ Meta تحاسب على كل رسالة."))return;try{const n=await api("rpc/admin_remind_carts",{method:"POST",body:"{}"});msg("تم إرسال "+n+" تذكير")}catch(e){msg(e.message,true)}}},"📲 تذكير تلقائي بالواتساب"));
   rows.forEach(c=>{
     const mins=Math.round((Date.now()-new Date(c.updated_at))/60000);
     const age=mins<60?mins+" د":mins<1440?Math.round(mins/60)+" س":Math.round(mins/1440)+" يوم";
@@ -479,6 +480,20 @@ async function loadSettings(){
   const tg1=secret("توكن البوت (من @BotFather)","telegram_token"),tg2=secret("Chat ID","telegram_chat_id","رقم المحادثة");
   const tg=h("div",{class:"card"},h("b",{},"إشعارات تلغرام"),h("div",{class:"muted",style:"margin:4px 0 8px"},"يتخزنون في مكان سري ولا يمكن قراءتهم من الموقع. تصلك رسالة عند كل طلب جديد وعند كل دفع إلكتروني."),tg1.el,tg2.el,
     h("button",{class:"b",onclick:()=>saveSecrets([tg1,tg2])},"حفظ"));
+  // واتساب تلقائي (WhatsApp Cloud API)
+  const waOn=h("input",{type:"checkbox"});waOn.checked=cur.wa_enabled==="1";
+  const waT1=secret("Access Token (دائم)","wa_token"),waT2=secret("Phone Number ID","wa_phone_id","رقم تعريف الهاتف");
+  const waTo=h("input",{value:cur.wa_tpl_order||"",placeholder:"order_confirm",dir:"ltr"}),waTc=h("input",{value:cur.wa_tpl_cart||"",placeholder:"cart_reminder",dir:"ltr"}),waL=h("input",{value:cur.wa_lang||"ar",placeholder:"ar",dir:"ltr"});
+  const wa=h("div",{class:"card"},h("b",{},"واتساب تلقائي (اختياري، مدفوع من Meta)"),
+    h("div",{class:"muted",style:"margin:4px 0 8px"},"يرسل تأكيد الطلب للزبون تلقائيا، ويرسل تذكير السلات المتروكة بضغطة زر من تبويب السلات. يحتاج حساب WhatsApp Business Platform وقوالب رسائل معتمدة من Meta (قالب الطلب فيه 3 متغيرات: الاسم، رقم الطلب، المجموع. قالب السلة فيه 2: الاسم، المجموع). Meta تحاسب على كل محادثة. ما يرسل شيء حتى تفعّله وتملأ كل الحقول."),
+    waT1.el,waT2.el,h("label",{class:"muted"},"اسم قالب تأكيد الطلب"),waTo,h("label",{class:"muted"},"اسم قالب السلة المتروكة"),waTc,h("label",{class:"muted"},"رمز لغة القوالب (ar أو fr)"),waL,
+    h("label",{class:"row",style:"margin-top:8px"},waOn," تفعيل الإرسال التلقائي"),
+    h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{
+      try{const need=(st.wa_token&&st.wa_phone_id)||(waT1.i.value.trim()&&waT2.i.value.trim());
+        if(waOn.checked&&(!need||!waTo.value.trim()))return msg("للتفعيل لازم Token وPhone ID واسم قالب الطلب",true);
+        for(const x of [waT1,waT2])if(x.i.value.trim()){await api("rpc/admin_set_private",{method:"POST",body:JSON.stringify({p_key:x.key,p_value:x.i.value.trim()})});x.i.value=""}
+        await putSet({wa_enabled:waOn.checked?"1":"0",wa_tpl_order:waTo.value.trim(),wa_tpl_cart:waTc.value.trim(),wa_lang:waL.value.trim()||"ar"});msg("تم الحفظ");showApp()}catch(e){msg(e.message,true)}
+    }},"حفظ"));
   // المدراء
   const adm=h("div",{class:"card"},h("b",{},"المدراء"),h("div",{class:"muted",style:"margin:4px 0 8px"},"أنشئ المستخدم أولا من Supabase ← Authentication ← Users، ثم أضف إيميله هنا. الموظف يشوف الطلبات والسلات والتقييمات فقط."));
   try{
@@ -491,7 +506,27 @@ async function loadSettings(){
   const conn=h("div",{class:"card"},h("b",{},"ربط Supabase"),h("div",{class:"muted",dir:"ltr",style:"margin:6px 0"},CONFIG.supabaseUrl),h("button",{class:"b g",onclick:showSetup},"تغيير الربط"));
   const ship=await shippingCard();
   const blk=await blockCard();
-  app.append(box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,adm,conn);
+  // قائمة التجهيز للمشتري: ما الذي بقي لإطلاق المتجر
+  let nProd=0,nShip=0;try{nProd=(await api("products?select=id&active=eq.true&limit=1")).length;nShip=(await api("shipping_rates?select=wilaya_code&limit=1")).length}catch(e){}
+  const pay=cur.online_pay||"link";
+  const payOk=pay==="chargily"?!!st.chargily_key:pay==="stripe"?!!st.stripe_key&&!!st.stripe_whsec:pay==="both"?!!st.chargily_key&&!!st.stripe_key&&!!st.stripe_whsec:!!cur.payment_link;
+  const ITEMS=[
+    [true,"اسم المتجر بالعربية والفرنسية",!!cur.store_name&&!!cur.store_name_fr,"الإعدادات العامة بالأعلى"],
+    [true,"رقم واتساب حقيقي (ماشي 213000000000)",/^[0-9]{10,15}$/.test(cur.whatsapp||"")&&!/^2130{5,}/.test(cur.whatsapp||""),"حقل رقم واتساب"],
+    [true,"منتج واحد على الأقل بصورة وسعر",nProd>0,"تبويب المنتجات"],
+    [true,"أسعار التوصيل حسب الولاية",nShip>0,"بطاقة أسعار التوصيل بالأسفل"],
+    [true,"إشعارات الطلبات (تلغرام)",!!st.telegram_token&&!!st.telegram_chat_id,"بطاقة إشعارات تلغرام"],
+    [false,"الدفع الإلكتروني (اختياري: الدفع عند الاستلام يخدم بدونه)",payOk,"بطاقة الدفع (Chargily / Stripe)"],
+    [false,"حماية Turnstile ضد الطلبات الوهمية",!!cur.turnstile_site_key&&!!st.turnstile_secret,"بطاقة Turnstile"],
+    [false,"بكسل فيسبوك أو تيك توك أو Google Analytics",!!(cur.pixel_id||cur.tiktok_pixel_id||cur.ga_id),"حقول البكسل في الإعدادات"],
+    [false,"واتساب تلقائي للزبائن",cur.wa_enabled==="1"&&!!st.wa_token,"بطاقة واتساب تلقائي"],
+    [true,"صور حقيقية للمنتجات ونص سياسة التوصيل والإرجاع",false,"افحصها يدويا في المتجر (لا يمكن التحقق آليا)"]
+  ];
+  const doneReq=ITEMS.filter(x=>x[0]&&x[2]).length,totReq=ITEMS.filter(x=>x[0]&&!x[3].startsWith("افحصها")).length;
+  const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
+    h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
+  ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
+  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,wa,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

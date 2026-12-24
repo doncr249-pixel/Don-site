@@ -788,3 +788,78 @@ begin
 end $$;
 revoke all on function public.admin_set_private(text, text) from public, anon;
 grant execute on function public.admin_set_private(text, text) to authenticated;
+
+-- ============ v6: واتساب تلقائي (WhatsApp Cloud API) ============
+-- معطّل افتراضيا. يتفعل فقط إذا أضاف المالك wa_token وwa_phone_id (سريين) وفعّل wa_enabled=1 واسم قالب معتمد من Meta.
+alter table public.carts add column if not exists reminded_at timestamptz;
+
+create or replace function public.admin_set_private(p_key text, p_value text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  if p_key not in ('telegram_token','telegram_chat_id','chargily_key','turnstile_secret','stripe_key','stripe_whsec','meta_capi_token','wa_token','wa_phone_id') then
+    raise exception 'مفتاح غير مسموح'; end if;
+  insert into public.private_settings(key, value) values (p_key, p_value)
+  on conflict (key) do update set value = excluded.value;
+end $$;
+revoke all on function public.admin_set_private(text, text) from public, anon;
+grant execute on function public.admin_set_private(text, text) to authenticated;
+
+-- يرسل رسالة قالب للزبون. رقم جزائري 05/06/07xxxxxxxx ← 213...
+create or replace function public.wa_send(p_phone text, p_tpl text, p_params text[]) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare tok text; pid text; lang text; to_ text; comps jsonb;
+begin
+  select value into tok from public.private_settings where key = 'wa_token';
+  select value into pid from public.private_settings where key = 'wa_phone_id';
+  select coalesce(nullif(value,''),'ar') into lang from public.settings where key = 'wa_lang';
+  if coalesce(tok,'') = '' or coalesce(pid,'') = '' or coalesce(p_tpl,'') = '' or p_phone !~ '^0[5-7][0-9]{8}$' then return false; end if;
+  if pid !~ '^[0-9]{5,25}$' or p_tpl !~ '^[a-z0-9_]{1,200}$' then return false; end if;
+  to_ := '213' || substr(p_phone, 2);
+  comps := jsonb_build_array(jsonb_build_object('type','body','parameters',
+    (select coalesce(jsonb_agg(jsonb_build_object('type','text','text',x)), '[]'::jsonb) from unnest(p_params) x)));
+  perform net.http_post(url := 'https://graph.facebook.com/v21.0/' || pid || '/messages',
+    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer ' || tok),
+    body := jsonb_build_object('messaging_product','whatsapp','to',to_,'type','template',
+      'template', jsonb_build_object('name',p_tpl,'language',jsonb_build_object('code',coalesce(lang,'ar')),'components',comps)));
+  return true;
+exception when others then return false;
+end $$;
+revoke all on function public.wa_send(text,text,text[]) from public, anon, authenticated;
+
+-- تأكيد الطلب للزبون: القالب يستقبل 3 متغيرات: {{1}} الاسم، {{2}} رقم الطلب، {{3}} المجموع
+create or replace function public.wa_order_confirm() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare en text; tpl text;
+begin
+  select value into en from public.settings where key = 'wa_enabled';
+  select value into tpl from public.settings where key = 'wa_tpl_order';
+  if en = '1' and coalesce(tpl,'') <> '' then
+    perform public.wa_send(new.phone, tpl, array[coalesce(new.name,''), new.id::text, new.total::text]);
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+revoke all on function public.wa_order_confirm() from public, anon, authenticated;
+drop trigger if exists trg_wa_order on public.orders;
+create trigger trg_wa_order after insert on public.orders for each row execute function public.wa_order_confirm();
+
+-- تذكير السلات المتروكة (يضغط عليه المالك من لوحة التحكم): سلات عمرها أكثر من ساعة وأقل من 7 أيام ولم تُذكَّر بعد. القالب: {{1}} الاسم، {{2}} المجموع
+create or replace function public.admin_remind_carts() returns integer
+language plpgsql security definer set search_path = public as $$
+declare en text; tpl text; r record; n int := 0;
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  select value into en from public.settings where key = 'wa_enabled';
+  select value into tpl from public.settings where key = 'wa_tpl_cart';
+  if en is distinct from '1' or coalesce(tpl,'') = '' then raise exception 'فعّل واتساب وحدد قالب السلة أولا'; end if;
+  for r in select phone, name, total from public.carts
+           where reminded_at is null and updated_at < now() - interval '1 hour' and updated_at > now() - interval '7 days' limit 200 loop
+    if public.wa_send(r.phone, tpl, array[coalesce(nullif(r.name,''),'👋'), r.total::text]) then
+      update public.carts set reminded_at = now() where phone = r.phone; n := n + 1;
+    end if;
+  end loop;
+  return n;
+end $$;
+revoke all on function public.admin_remind_carts() from public, anon;
+grant execute on function public.admin_remind_carts() to authenticated;
