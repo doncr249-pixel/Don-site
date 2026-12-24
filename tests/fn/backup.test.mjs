@@ -1,0 +1,22 @@
+import crypto from 'node:crypto';
+let handler;const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+const TOK='a'.repeat(40),calls=[];
+globalThis.Deno={env:{get:k=>({SUPABASE_URL:'https://x.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'svc'})[k]},serve:h=>{handler=h}};
+globalThis.fetch=async(u)=>{u=String(u);calls.push(u);const J=b=>new Response(JSON.stringify(b));
+ if(u.includes('private_settings'))return J([{value:sha(TOK)}]);
+ const t=u.match(/rest\/v1\/(\w+)\?/)[1];
+ if(t==='orders'){const off=+u.match(/offset=(\d+)/)[1];return J(off===0?Array.from({length:1000},(_,i)=>({id:i})):[{id:1000}])}
+ return J([{t}])};
+await import(new URL('../../supabase/functions/backup/index.ts',import.meta.url).href);
+let f=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)f++};
+const rq=(t,m='GET')=>new Request('https://f/x',{method:m,headers:t?{'x-backup-token':t}:{}});
+ok('no token 401',(await handler(rq(''))).status===401);
+ok('short token 401',(await handler(rq('abc'))).status===401);
+ok('wrong token 401',(await handler(rq('b'.repeat(40)))).status===401);
+const r=await handler(rq(TOK));const d=await r.json();
+ok('good token 200',r.status===200);
+ok('orders paginated (1001)',d.orders.length===1001);
+ok('has products,coupons,ad_spend',!!d.products&&!!d.coupons&&!!d.ad_spend&&!!d.exported_at);
+ok('no secrets/admins',!('private_settings' in d)&&!('admins' in d));
+ok('DELETE rejected',(await handler(rq(TOK,'DELETE'))).status===405);
+console.log('FAILS',f);

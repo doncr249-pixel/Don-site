@@ -863,3 +863,42 @@ begin
 end $$;
 revoke all on function public.admin_remind_carts() from public, anon;
 grant execute on function public.admin_remind_carts() to authenticated;
+
+-- ============ v7: الأرباح (تكلفة المنتجات + مصاريف الإعلان) ============
+-- جداول سرية: المالك فقط (التكلفة لا تظهر للزبائن ولا للموظفين)
+create table if not exists public.product_costs (
+  product_id bigint not null references public.products(id) on delete cascade,
+  variant_id text not null default '',
+  cost integer not null check (cost >= 0 and cost <= 10000000),
+  primary key (product_id, variant_id)
+);
+alter table public.product_costs enable row level security;
+drop policy if exists "owner costs" on public.product_costs;
+create policy "owner costs" on public.product_costs for all to authenticated using (public.is_owner()) with check (public.is_owner());
+grant select, insert, update, delete on public.product_costs to authenticated;
+
+create table if not exists public.ad_spend (
+  id bigint generated always as identity primary key,
+  day date not null,
+  channel text not null check (char_length(channel) between 1 and 30),
+  amount integer not null check (amount >= 0 and amount <= 100000000),
+  created_at timestamptz not null default now()
+);
+alter table public.ad_spend enable row level security;
+drop policy if exists "owner ad_spend" on public.ad_spend;
+create policy "owner ad_spend" on public.ad_spend for all to authenticated using (public.is_owner()) with check (public.is_owner());
+grant select, insert, update, delete on public.ad_spend to authenticated;
+grant usage, select on sequence public.ad_spend_id_seq to authenticated;
+
+-- ============ v8: نسخة احتياطية (بصمة التوكن فقط) ============
+create or replace function public.admin_set_private(p_key text, p_value text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'غير مسموح'; end if;
+  if p_key not in ('telegram_token','telegram_chat_id','chargily_key','turnstile_secret','stripe_key','stripe_whsec','meta_capi_token','wa_token','wa_phone_id','backup_token_hash') then
+    raise exception 'مفتاح غير مسموح'; end if;
+  insert into public.private_settings(key, value) values (p_key, p_value)
+  on conflict (key) do update set value = excluded.value;
+end $$;
+revoke all on function public.admin_set_private(text, text) from public, anon;
+grant execute on function public.admin_set_private(text, text) to authenticated;

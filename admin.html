@@ -339,11 +339,55 @@ async function loadStats(){
   const w={},p={},pay={cod:0,online:0},srcm={};
   ok.forEach(o=>{const c=(o.source&&o.source.channel)||"غير معروف";srcm[c]=(srcm[c]||0)+1;w[o.wilaya]=(w[o.wilaya]||0)+1;pay[o.payment]++;o.items.forEach(i=>{p[i.name]=(p[i.name]||0)+i.q})});
   app.append(stats,chart,top("أكثر الولايات طلبا",w),top("أكثر المنتجات مبيعا (قطع)",p),top("طريقة الدفع",{"عند الاستلام":pay.cod,"إلكتروني":pay.online}),top("مصدر الطلبات (من أين جاؤوا)",srcm));
+  // الأرباح (للمالك فقط)
+  try{
+    const cs=await api("product_costs?select=*");const costs={};cs.forEach(r=>{costs[r.product_id+"|"+r.variant_id]=r.cost});
+    app.append(await profitCard(list,costs));
+  }catch(e){}
   if(list.length>=2000)app.append(h("div",{class:"muted"},"الإحصائيات مبنية على آخر 2000 طلب."));
 }
 
+/* بطاقة الأرباح: الربح = (سعر البيع - التكلفة) × الكمية - الخصومات - مصاريف الإعلان. لا تحسب كلفة التوصيل (نعتبرها يدفعها الزبون). */
+async function profitCard(list,costs){
+  const card=h("div",{class:"card"}),body=h("div",{});
+  const draw=async()=>{
+    body.replaceChildren();
+    const days=Number(sel.value),dOnly=dl.checked;
+    const since=days?Date.now()-days*864e5:0;
+    const ads=(await api("ad_spend?select=*&order=day.desc&limit=1000")).filter(a=>!days||new Date(a.day).getTime()>=since-864e5);
+    const inScope=list.filter(o=>new Date(o.created_at).getTime()>=since&&(dOnly?o.status==="delivered":o.status!=="cancelled"&&o.status!=="returned"));
+    let rev=0,cost=0,disc=0,missing=0;const ch={};
+    inScope.forEach(o=>{let oc=0,or=0,oMiss=false;(o.items||[]).forEach(i=>{const c=costs[i.id+"|"+(i.v||"")]??costs[i.id+"|"];const r=(i.price||0)*i.q;or+=r;if(c===undefined)oMiss=true;else oc+=c*i.q});
+      rev+=or;cost+=oc;disc+=o.discount||0;if(oMiss)missing++;
+      const k=(o.source&&o.source.channel)||"غير معروف";(ch[k]=ch[k]||{n:0,rev:0,ad:0});ch[k].n++;ch[k].rev+=or-(o.discount||0)});
+    const adTot=ads.reduce((x,a)=>x+a.amount,0);ads.forEach(a=>{(ch[a.channel]=ch[a.channel]||{n:0,rev:0,ad:0}).ad+=a.amount});
+    const profit=rev-cost-disc-adTot;
+    body.append(h("div",{class:"stats"},h("div",{},h("b",{},fmt(rev)),"مبيعات المنتجات"),h("div",{},h("b",{},fmt(cost)),"التكلفة"),h("div",{},h("b",{},fmt(adTot)),"الإعلانات"),
+      h("div",{},h("b",{style:profit<0?"color:#c00":""},fmt(profit)),"الربح الصافي"),h("div",{},h("b",{},rev?Math.round(profit*100/rev)+"%":"—"),"هامش الربح")));
+    if(missing)body.append(h("div",{class:"muted",style:"margin:6px 0"},"⚠️ "+missing+" طلب فيه منتج بلا تكلفة محفوظة: الربح مبالغ فيه. أدخل التكلفة من تبويب المنتجات."));
+    body.append(h("div",{class:"muted",style:"margin:4px 0"},"التكلفة تُحسب بسعرها الحالي لا وقت الطلب. التوصيل غير محسوب. الخصم محسوب."));
+    const rows=Object.entries(ch).sort((a,b)=>b[1].rev-a[1].rev);
+    if(rows.length)body.append(h("b",{style:"display:block;margin-top:8px"},"حسب القناة (ROAS = المبيعات ÷ الإعلان)"),...rows.map(([k,v])=>h("div",{class:"row",style:"margin-top:4px;font-size:.88rem"},h("span",{style:"width:30%"},k),h("span",{},v.n+" طلب"),h("span",{},fmt(v.rev)),h("span",{},v.ad?("إعلان "+fmt(v.ad)+" • ROAS "+(v.rev/v.ad).toFixed(1)):"—"))));
+    // إدخال مصروف إعلان
+    const day=h("input",{type:"date",value:new Date().toISOString().slice(0,10)}),chn=h("input",{placeholder:"القناة (facebook, tiktok, google...)",list:"chl"}),amt=h("input",{type:"number",min:"0",placeholder:"المبلغ دج"});
+    const dlist=h("datalist",{id:"chl"},...Object.keys(ch).map(k=>h("option",{value:k})));
+    body.append(h("b",{style:"display:block;margin-top:10px"},"إضافة مصروف إعلان"),dlist,h("div",{class:"row",style:"margin-top:4px"},day,chn,amt,h("button",{class:"b",onclick:async()=>{
+      const a=Math.round(Number(amt.value));if(!chn.value.trim()||!(a>=0)||amt.value==="")return msg("القناة والمبلغ ضروريان",true);
+      try{await api("ad_spend",{method:"POST",body:JSON.stringify({day:day.value,channel:chn.value.trim().slice(0,30),amount:a})});msg("تم");draw()}catch(e){msg(e.message,true)}}},"إضافة")));
+    ads.slice(0,8).forEach(a=>body.append(h("div",{class:"row",style:"margin-top:3px;font-size:.85rem"},h("span",{},a.day),h("span",{},a.channel),h("span",{},fmt(a.amount)),
+      h("button",{class:"b g",onclick:async()=>{try{await api("ad_spend?id=eq."+a.id,{method:"DELETE"});draw()}catch(e){msg(e.message,true)}}},"✕"))));
+  };
+  const sel=h("select",{onchange:()=>draw()},h("option",{value:"7"},"آخر 7 أيام"),h("option",{value:"30",selected:true},"آخر 30 يوم"),h("option",{value:"0"},"كل المدة"));
+  const dl=h("input",{type:"checkbox",onchange:()=>draw()});
+  card.append(h("b",{},"💰 الأرباح"),h("div",{class:"row",style:"margin-top:4px"},sel,h("label",{},dl," المسلّمة فقط")),body);
+  const wrap=h("div",{});wrap.append(card);await draw();
+  // مكان ثابت للفلاتر: نعيد بناء الجسم فقط
+  return wrap;
+}
 async function loadProducts(){
   const list=await api("products?select=*&order=id");
+  // التكلفة سرية (جدول للمالك فقط). الموظف لا يراها.
+  let canCost=true;const costs={};try{(await api("product_costs?select=*")).forEach(r=>{costs[r.product_id+"|"+r.variant_id]=r.cost})}catch(e){canCost=false}
   const box=h("div",{class:"card"},h("b",{},"المنتجات"));
   const field=(lab,el)=>h("div",{},h("label",{},lab),el);
   function editor(p){
@@ -358,10 +402,12 @@ async function loadProducts(){
     const vLab=h("input",{value:p.variant_label||"",placeholder:"عنوان الخيارات: الحجم، اللون..."});
     const vLabFr=h("input",{value:p.variant_label_fr||"",placeholder:"Titre : Taille, Couleur...",dir:"ltr"});
     const vrows=h("div",{});
+    const vcost={};vars.forEach(v=>{const c=costs[(p.id||"")+"|"+v.id];if(c!==undefined)vcost[v.id]=c});
+    const cost0=h("input",{type:"number",min:"0",value:costs[(p.id||"")+"|"]??"",placeholder:"سري",...(canCost?{}:{disabled:true})});
     const drawVars=()=>{vrows.replaceChildren();vars.forEach((v,ix)=>{
       const mk=(k,ph,type,w)=>{const i=h("input",{value:v[k]??"",placeholder:ph,type:type||"text",style:"width:"+w+"px;min-width:0"});i.oninput=()=>{v[k]=type==="number"?(i.value===""?null:Number(i.value)):i.value};return i};
       const inb=h("input",{type:"checkbox"});inb.checked=v.in!==false;inb.onchange=()=>{v.in=inb.checked};
-      vrows.append(h("div",{class:"row",style:"margin-top:6px;gap:6px"},mk("label","الاسم (250 مل)",null,120),mk("label_fr","Nom (FR)",null,100),mk("price","السعر","number",80),mk("old","قديم","number",70),mk("stock","مخزون","number",70),h("label",{},inb," متوفر"),h("button",{class:"b r",type:"button",onclick:()=>{vars.splice(ix,1);drawVars()}},"✕")))})};
+      vrows.append(h("div",{class:"row",style:"margin-top:6px;gap:6px"},mk("label","الاسم (250 مل)",null,120),mk("label_fr","Nom (FR)",null,100),mk("price","السعر","number",80),mk("old","قديم","number",70),mk("stock","مخزون","number",70),(()=>{const c=h("input",{type:"number",min:"0",placeholder:"تكلفة",value:vcost[v.id]??"",style:"width:70px;min-width:0",...(canCost?{}:{disabled:true})});c.oninput=()=>{vcost[v.id]=c.value===""?undefined:Math.round(Number(c.value))};return c})(),h("label",{},inb," متوفر"),h("button",{class:"b r",type:"button",onclick:()=>{vars.splice(ix,1);drawVars()}},"✕")))})};
     drawVars();
     const vbox=h("div",{style:"margin-top:10px;padding:8px;border:1px dashed #bbb;border-radius:10px"},h("b",{},"خيارات المنتج (اختياري)"),
       h("div",{class:"muted"},"مثال: 100 مل بـ 1200، 250 مل بـ 2500. الزبون لازم يختار خيار. المخزون الفارغ = غير محدود، ومخزون المنتج الأساسي يتجاهل."),
@@ -380,8 +426,15 @@ async function loadProducts(){
       if(!body.name||!body.slug||isNaN(body.price)){return msg("الاسم والرابط (slug) والسعر ضروريين",true)}
       if(body.image_url&&!/^https:\/\//.test(body.image_url)){return msg("رابط الصورة لازم يبدا بـ https://",true)}
       try{
+        let pid=p.id;
         if(p.id)await api("products?id=eq."+p.id,{method:"PATCH",body:JSON.stringify(body)});
-        else await api("products",{method:"POST",body:JSON.stringify(body)});
+        else{const r=await api("products",{method:"POST",body:JSON.stringify(body)});pid=r&&r[0]&&r[0].id}
+        if(canCost&&pid){
+          const want=[];const b0=cost0.value===""?null:Math.round(Number(cost0.value));if(b0!==null&&b0>=0)want.push({product_id:pid,variant_id:"",cost:b0});
+          vs.forEach(v=>{const c=vcost[v.id];if(Number.isFinite(c)&&c>=0)want.push({product_id:pid,variant_id:v.id,cost:c})});
+          await api("product_costs?product_id=eq."+pid,{method:"DELETE"});
+          if(want.length)await api("product_costs",{method:"POST",body:JSON.stringify(want)});
+        }
         msg("تم الحفظ");showApp();
       }catch(e){msg(e.message,true)}
     }},p.id?"حفظ":"إضافة");
@@ -389,6 +442,7 @@ async function loadProducts(){
     return h("div",{class:"o"},
       h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug),field("رابط الصورة",f.image_url),field("رفع صورة",up),field("الكمية بالمخزون",f.stock),field("الاسم بالفرنسية",f.name_fr),field("الوصف بالفرنسية",f.descr_fr),field("الفئة بالفرنسية",f.cat_fr)),
       vbox,
+      canCost?h("div",{style:"margin-top:8px"},h("label",{},"تكلفة المنتج الأساسي دج (سرية، للأرباح فقط. للخيارات: خانة «تكلفة» في كل خيار)"),cost0):"",
       h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del));
   }
   list.forEach(p=>box.append(editor(p)));
@@ -494,6 +548,26 @@ async function loadSettings(){
         for(const x of [waT1,waT2])if(x.i.value.trim()){await api("rpc/admin_set_private",{method:"POST",body:JSON.stringify({p_key:x.key,p_value:x.i.value.trim()})});x.i.value=""}
         await putSet({wa_enabled:waOn.checked?"1":"0",wa_tpl_order:waTo.value.trim(),wa_tpl_cart:waTc.value.trim(),wa_lang:waL.value.trim()||"ar"});msg("تم الحفظ");showApp()}catch(e){msg(e.message,true)}
     }},"حفظ"));
+  // نسخة احتياطية وتصدير
+  const dl_=(name,type,txt)=>{const u=URL.createObjectURL(new Blob([txt],{type}));const a=h("a",{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)};
+  const pageAll=async(t,ord)=>{const out=[];for(let off=0;off<200000;off+=1000){const r=await api(t+"?select=*&order="+ord+"&limit=1000&offset="+off);out.push(...r);if(r.length<1000)break}return out};
+  const csvCell=v=>{let x=v==null?"":typeof v==="object"?JSON.stringify(v):String(v);if(/^[=+\-@\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"'};
+  const toCsv=(cols,rows)=>"\ufeff"+[cols.join(","),...rows.map(r=>cols.map(c=>csvCell(typeof c==="function"?c(r):r[c])).join(","))].join("\r\n");
+  const bkOut=h("div",{});
+  const bk=h("div",{class:"card"},h("b",{},"النسخ الاحتياطي والتصدير"),
+    h("div",{class:"muted",style:"margin:4px 0 8px"},"حمّل نسخة كاملة بيدك، أو فعّل نسخة أسبوعية مشفرة تلقائية على GitHub (خطوتان بالأسفل)."),
+    h("div",{class:"row"},
+      h("button",{class:"b",onclick:async()=>{try{msg("جاري التحضير...");const T={products:"id",settings:"key",shipping_rates:"wilaya_code",orders:"id",carts:"phone",coupons:"code",reviews:"id",blocked_phones:"phone"};const d={exported_at:new Date().toISOString()};for(const [t,o] of Object.entries(T))d[t]=await pageAll(t,o+".asc");try{d.product_costs=await pageAll("product_costs","product_id.asc,variant_id.asc");d.ad_spend=await pageAll("ad_spend","id.asc")}catch(e){}dl_("store-backup-"+new Date().toISOString().slice(0,10)+".json","application/json",JSON.stringify(d));msg("تم التنزيل. الملف فيه بيانات الزبائن: احفظه في مكان آمن")}catch(e){msg(e.message,true)}}},"⬇️ نسخة كاملة JSON"),
+      h("button",{class:"b g",onclick:async()=>{try{const o=await pageAll("orders","id.asc");dl_("orders.csv","text/csv;charset=utf-8",toCsv(["id","created_at","name","phone","wilaya","address","delivery","payment","paid","status","discount","shipping","total",r=>(r.items||[]).map(i=>i.name+(i.vl?" ("+i.vl+")":"")+" x"+i.q).join(" | "),r=>r.source&&r.source.channel],o));msg("تم")}catch(e){msg(e.message,true)}}},"⬇️ الطلبات CSV"),
+      h("button",{class:"b g",onclick:async()=>{try{const o=await pageAll("orders","id.asc");const m={};o.forEach(r=>{const c=m[r.phone]||(m[r.phone]={phone:r.phone,name:r.name,wilaya:r.wilaya,orders:0,spent:0,last:r.created_at});c.name=r.name;c.wilaya=r.wilaya;if(r.status!=="cancelled"&&r.status!=="returned"){c.orders++;c.spent+=r.total}if(r.created_at>c.last)c.last=r.created_at});dl_("customers.csv","text/csv;charset=utf-8",toCsv(["phone","name","wilaya","orders","spent","last"],Object.values(m).sort((a,b)=>b.spent-a.spent)));msg("تم")}catch(e){msg(e.message,true)}}},"⬇️ الزبائن CSV")),
+    h("b",{style:"display:block;margin-top:12px"},"نسخة أسبوعية مشفرة تلقائية"),
+    h("div",{class:"muted",style:"margin:4px 0 8px"},"1) اضغط الزر لتوليد توكن (يظهر مرة واحدة فقط). 2) في GitHub ← Settings ← Secrets and variables ← Actions أضف: BACKUP_URL (رابط الدالة) وBACKUP_TOKEN (التوكن) وBACKUP_PASSPHRASE (كلمة سر طويلة من اختيارك تحفظها). الملف يُشفَّر ويُحفظ 90 يوما، ولا يُكتب أبدا في الكود العام. يتطلب نشر دالة backup."),
+    h("button",{class:"b",onclick:async()=>{if(!confirm(st.backup_token_hash?"يوجد توكن سابق. توليد توكن جديد يبطل القديم. متابعة؟":"توليد توكن نسخ احتياطي؟"))return;
+      try{const b=new Uint8Array(32);crypto.getRandomValues(b);const tk=[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
+        const hs=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(tk)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+        await api("rpc/admin_set_private",{method:"POST",body:JSON.stringify({p_key:"backup_token_hash",p_value:hs})});
+        bkOut.replaceChildren(h("div",{class:"muted"},"انسخه الآن، لن يظهر مرة أخرى:"),h("input",{value:tk,readonly:true,dir:"ltr",onclick:e=>e.target.select()}),h("div",{class:"muted",dir:"ltr",style:"margin-top:6px"},"BACKUP_URL = "+CONFIG.supabaseUrl+"/functions/v1/backup"));
+        msg("تم توليد التوكن")}catch(e){msg(e.message,true)}}},st.backup_token_hash?"🔄 توليد توكن جديد":"🔑 توليد توكن"),bkOut);
   // المدراء
   const adm=h("div",{class:"card"},h("b",{},"المدراء"),h("div",{class:"muted",style:"margin:4px 0 8px"},"أنشئ المستخدم أولا من Supabase ← Authentication ← Users، ثم أضف إيميله هنا. الموظف يشوف الطلبات والسلات والتقييمات فقط."));
   try{
@@ -526,7 +600,7 @@ async function loadSettings(){
   const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
   ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
-  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,wa,adm,conn);
+  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,wa,bk,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

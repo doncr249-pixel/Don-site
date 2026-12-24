@@ -1,0 +1,32 @@
+name: backup
+# نسخة احتياطية أسبوعية مشفرة. تعمل فقط إذا ضبطت 3 أسرار في GitHub ← Settings ← Secrets ← Actions:
+#   BACKUP_URL (رابط الدالة: https://<project>.supabase.co/functions/v1/backup)
+#   BACKUP_TOKEN (التوكن الذي تعرضه لوحة التحكم مرة واحدة)
+#   BACKUP_PASSPHRASE (كلمة سر طويلة تختارها لتشفير الملف؛ احفظها عندك، بدونها لا يُفك التشفير)
+# المستودع عام، لذلك لا نحفظ البيانات في الكود أبدا؛ الملف مشفر ويُرفع كـ artifact لمدة 90 يوما.
+on:
+  schedule: [{ cron: '41 3 * * 0' }]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      BACKUP_URL: ${{ secrets.BACKUP_URL }}
+      BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Export and encrypt
+        run: |
+          if [ -z "$BACKUP_URL" ] || [ -z "$BACKUP_TOKEN" ] || [ -z "$BACKUP_PASSPHRASE" ]; then echo "backup secrets not set: skipping"; echo "SKIP=1" >> $GITHUB_ENV; exit 0; fi
+          curl -sS --fail --max-time 120 -H "x-backup-token: $BACKUP_TOKEN" "$BACKUP_URL" -o backup.json
+          python3 -c "import json;d=json.load(open('backup.json'));print({k:len(v) for k,v in d.items() if isinstance(v,list)})"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" --symmetric --cipher-algo AES256 -o "store-backup-$(date +%F).json.gpg" backup.json
+          rm backup.json
+      - uses: actions/upload-artifact@v4
+        if: env.SKIP != '1'
+        with:
+          name: store-backup
+          path: store-backup-*.json.gpg
+          retention-days: 90

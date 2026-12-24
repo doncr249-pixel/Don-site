@@ -43,5 +43,9 @@ begin
   assert (select count(*) from public.netlog where url like '%graph.facebook.com/v21.0/123456789/messages') = 1, 'wa enabled: one call';
   assert (select body->>'to' from public.netlog where url like '%graph%' limit 1) = '213555000004', 'phone normalised to E.164';
   assert (select jsonb_array_length(body#>'{template,components,0,parameters}') from public.netlog where url like '%graph%' limit 1) = 3, '3 template params';
+  assert not has_table_privilege('anon','public.product_costs','select'), 'anon must not read costs';
+  assert not has_table_privilege('anon','public.ad_spend','select'), 'anon must not read ad spend';
+  assert (select relrowsecurity from pg_class where oid='public.product_costs'::regclass), 'costs RLS on';
+  assert (select relrowsecurity from pg_class where oid='public.ad_spend'::regclass), 'ad_spend RLS on';
   raise notice 'DB TESTS OK';
 end $$;
