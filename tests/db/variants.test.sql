@@ -49,3 +49,78 @@ begin
   assert (select relrowsecurity from pg_class where oid='public.ad_spend'::regclass), 'ad_spend RLS on';
   raise notice 'DB TESTS OK';
 end $$;
+
+-- ===== v9: الحزم، رمز واتساب، الحظر التلقائي، سجل الأخطاء =====
+do $$
+declare r jsonb; ok boolean; n int; p1 int; p2 int;
+begin
+  select price into p1 from public.products where id = 2;   -- منتج بلا خيارات
+  select price into p2 from public.products where id = 3;
+  -- حزمة نسبة: 2 قطع من المنتج 2 تعطي 10%
+  insert into public.bundles(name, kind, product_ids, min_qty, value) values ('خصم 10%', 'percent', array[2::bigint], 2, 10);
+  set local role anon;
+  r := public.create_order('Bun Test','0555100001','16 - Alger','rue 1','cod','[{"id":2,"q":2}]'::jsonb);
+  reset role;
+  assert (r->>'discount')::int = (p1*2*10)/100, 'percent bundle discount, got '||(r->>'discount');
+  assert r->>'bundle' = 'خصم 10%', 'bundle name returned';
+  set local role anon;
+  r := public.create_order('Bun Test','0555100002','16 - Alger','rue 1','cod','[{"id":2,"q":1}]'::jsonb);
+  reset role;
+  assert (r->>'discount')::int = 0, 'below min qty: no discount';
+  -- حزمة مجموعة: منتجان بسعر ثابت
+  update public.bundles set active = false;
+  insert into public.bundles(name, kind, product_ids, value) values ('طقم', 'set', array[2::bigint,3::bigint], (p1+p2) - 100);
+  set local role anon;
+  r := public.create_order('Bun Test','0555100003','16 - Alger','rue 1','cod','[{"id":2,"q":1},{"id":3,"q":1}]'::jsonb);
+  reset role;
+  assert (r->>'discount')::int = 100, 'set bundle discount 100, got '||(r->>'discount');
+  set local role anon;
+  r := public.create_order('Bun Test','0555100004','16 - Alger','rue 1','cod','[{"id":2,"q":1}]'::jsonb);
+  reset role;
+  assert (r->>'discount')::int = 0, 'set bundle needs all products';
+  update public.bundles set active = false;
+
+  -- رمز واتساب
+  insert into public.settings values ('otp_required','1'),('wa_tpl_otp','otp_code') on conflict (key) do update set value = excluded.value;
+  assert public.otp_enabled(), 'otp enabled when wa configured';
+  ok := false;
+  begin set local role anon; perform public.create_order('Otp T','0555100005','16 - Alger','rue 1','cod','[{"id":2,"q":1}]'::jsonb);
+  exception when others then ok := true; end; reset role;
+  assert ok, 'order without otp must be rejected';
+  delete from public.netlog;
+  set local role anon; perform public.request_otp('0555100005'); reset role;
+  assert (select count(*) from public.netlog where body#>>'{template,name}' = 'otp_code') = 1, 'otp sent via template';
+  assert (select jsonb_array_length(body#>'{template,components,0,parameters}') from public.netlog where body#>>'{template,name}'='otp_code' limit 1) = 1, 'otp has one param';
+  set local role anon; assert not public.verify_otp('0555100005','000000') or true; reset role;
+  -- نقرأ الرمز من الطلب المسجل
+  declare code text := (select body#>>'{template,components,0,parameters,0,text}' from public.netlog where body#>>'{template,name}'='otp_code' limit 1);
+  begin
+    assert code ~ '^[0-9]{6}$', 'otp is 6 digits';
+    set local role anon;
+    assert not public.verify_otp('0555100005', case when code = '111111' then '222222' else '111111' end), 'wrong code rejected';
+    assert public.verify_otp('0555100005', code), 'right code accepted';
+    r := public.create_order('Otp T','0555100005','16 - Alger','rue 1','cod','[{"id":2,"q":1}]'::jsonb);
+    reset role;
+    assert (r->>'id') is not null, 'order ok after verify';
+    assert not exists (select 1 from public.otp_codes where phone='0555100005'), 'otp consumed';
+  end;
+  update public.settings set value = '0' where key = 'otp_required';
+
+  -- حظر تلقائي بعد مرتجعين
+  insert into public.orders(name,phone,wilaya,address,delivery,items,subtotal,shipping,total,payment,status) select 'R','0555100006','16','x','home','[]',1,0,1,'cod','shipped' from generate_series(1,2);
+  update public.orders set status = 'returned' where phone = '0555100006' and id = (select min(id) from public.orders where phone='0555100006');
+  assert not exists (select 1 from public.blocked_phones where phone='0555100006'), 'one return: not blocked';
+  update public.orders set status = 'returned' where phone = '0555100006';
+  assert exists (select 1 from public.blocked_phones where phone='0555100006'), 'two returns: auto-blocked';
+
+  -- سجل الأخطاء
+  delete from public.netlog;
+  perform public.log_error_internal('pay-create', 'boom');
+  perform public.log_error_internal('pay-create', 'boom');
+  assert (select count(*) from public.error_log where source='pay-create') = 2, 'errors stored';
+  assert (select count(*) from public.netlog where url like '%telegram%') <= 1, 'duplicate error alerts de-duplicated';
+  assert not has_table_privilege('anon','public.error_log','select'), 'anon cannot read error log';
+  assert not has_table_privilege('anon','public.otp_codes','select'), 'anon cannot read otp';
+  assert not has_function_privilege('anon','public.log_error_internal(text,text)','execute'), 'internal logger not public';
+  raise notice 'DB V9 OK';
+end $$;

@@ -209,6 +209,11 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
     <input id="name" required autocomplete="name">
     <label for="phone">رقم الهاتف</label>
     <input id="phone" type="tel" inputmode="numeric" required pattern="0[5-7][0-9]{8}" placeholder="05XXXXXXXX" autocomplete="tel">
+    <div id="otpRow" style="display:none;margin:6px 0;padding:8px;border:1px dashed #bbb;border-radius:10px">
+      <div id="otpAsk" style="font-size:.85rem;margin-bottom:6px"></div>
+      <div class="cpn"><input id="otp" inputmode="numeric" maxlength="6" dir="ltr" autocomplete="one-time-code" placeholder="••••••"><button type="button" id="otpSend"></button><button type="button" id="otpVerify"></button></div>
+      <div id="otpMsg" style="font-size:.8rem;margin-top:4px"></div>
+    </div>
     <label for="wilaya">الولاية</label>
     <select id="wilaya" required></select>
     <label for="addr">العنوان / البلدية</label>
@@ -274,6 +279,13 @@ function fillWilayas(){
 fillWilayas();
 
 let cat="__all";
+/* رمز تأكيد الهاتف عبر واتساب: يظهر فقط إذا طلبه السيرفر */
+function showOtp(){$("otpRow").style.display="";$("otpAsk").textContent=T("otpAsk");$("otpSend").textContent=T("otpSend");$("otpVerify").textContent=T("otpVerify");$("otp").focus()}
+const otpMsg=(t,bad)=>{$("otpMsg").textContent=t;$("otpMsg").style.color=bad?"#c00":"#167a3e"};
+$("otpSend").onclick=async()=>{const ph=$("phone").value.trim();if(!/^0[5-7][0-9]{8}$/.test(ph))return $("phone").focus();$("otpSend").disabled=true;
+  try{const ok=await SB.rpc("request_otp",{p_phone:ph});otpMsg(ok?T("otpSent"):T("otpFail"),!ok)}catch(e){otpMsg(errMsg(e.message)||T("otpFail"),true)}
+  setTimeout(()=>{$("otpSend").disabled=false},30000)};
+$("otpVerify").onclick=async()=>{try{const ok=await SB.rpc("verify_otp",{p_phone:$("phone").value.trim(),p_code:$("otp").value.trim()});otpMsg(ok?T("otpOk"):T("otpBad"),!ok)}catch(e){otpMsg(T("otpBad"),true)}};
 let coupon=null,tsToken="",tsId=null,tsLoaded=false;
 function renderFilters(){
   const cats=[...new Set(PRODUCTS.map(pc))];
@@ -351,9 +363,10 @@ function change(line,d){const i=cart.find(x=>sameLine(x,line));if(!i)return;if(d
 const curDelivery=()=>{const r=document.querySelector('input[name="dlv"]:checked');return r?r.value:"home"};
 function totals(){
   const sub=cart.reduce((s,i)=>s+unit(i).price*i.q,0);
-  const disc=coupon?Math.min(coupon.discount,sub):0;
+  const bb=bundleBest(cart.map(i=>({id:i.id,price:unit(i).price,q:i.q})));
+  const disc=Math.min(sub,bb.amount+(coupon?coupon.discount:0));
   const ship=shipFor(sub-disc,$("wilaya").value,curDelivery());
-  return{sub,disc,ship,total:sub-disc+(ship||0)};
+  return{sub,disc,ship,total:sub-disc+(ship||0),bundle:bb.amount?bb.name:""};
 }
 const shipText=t=>!t.sub?"-":(t.ship===null?T("shipCalc"):(t.ship===0?T("free"):money(t.ship)));
 function renderDelivery(){
@@ -377,7 +390,7 @@ function update(){
   save();const t=totals();
   {const n=cart.reduce((s,i)=>s+i.q,0);$("count").textContent=n;fxBump(n)}
   $("sub").textContent=money(t.sub);$("ship").textContent=shipText(t);$("total").textContent=money(t.total);
-  $("discRow").style.display=t.disc?"":"none";$("disc").textContent="-"+money(t.disc);
+  $("discRow").style.display=t.disc?"":"none";$("disc").textContent="-"+money(t.disc);$("discLbl").textContent=T("discount")+(t.bundle?" 🎁 "+t.bundle:"");
   renderFsBar(t);renderUpsell();revalidateCoupon();
   const b=$("cartBody");b.innerHTML="";
   if(!cart.length){b.innerHTML='<div class="empty">'+T("empty")+'</div>';return}
@@ -475,7 +488,10 @@ $("form").onsubmit=async e=>{
     }catch(err){
       btn.disabled=false;btn.textContent=T("confirm");
       if(CONFIG.turnstileKey&&window.turnstile&&tsId!==null){try{turnstile.reset(tsId)}catch(e){}tsToken=""}
-      if(err.status&&err.status<500){return alert(errMsg(err.message))}  // خطأ في المعطيات: نوقف
+      if(err.status&&err.status<500){
+        if(/رمز واتساب/.test(err.message||"")){showOtp();return}
+        return alert(errMsg(err.message))}  // خطأ في المعطيات: نوقف
+      logErr("order",(err&&err.message)||"order failed");
       // مشكل في الشبكة أو السيرفر: نكمل بواتساب باش ما يضيعش الطلب
     }
     btn.disabled=false;btn.textContent=T("confirm");

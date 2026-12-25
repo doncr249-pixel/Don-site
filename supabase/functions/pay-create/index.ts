@@ -14,6 +14,11 @@ const rest = (path: string, init: RequestInit = {}) =>
     headers: { apikey: SVC, Authorization: `Bearer ${SVC}`, "content-type": "application/json", ...(init.headers || {}) },
   });
 
+// تنبيه المالك (سجل الأخطاء + تلغرام). لا يُفشل الطلب أبدا.
+const logErr = async (src: string, msg: string) => {
+  try { await rest("rpc/log_error_internal", { method: "POST", body: JSON.stringify({ p_src: src, p_msg: msg }) }); } catch { /* ignore */ }
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return json({ message: "method" }, 405);
@@ -71,7 +76,7 @@ Deno.serve(async (req) => {
       body: f,
     });
     out = await r.json().catch(() => null);
-    if (!r.ok || !out || !out.url) return json({ message: "تعذر إنشاء صفحة الدفع. تواصل معنا عبر واتساب" }, 502);
+    if (!r.ok || !out || !out.url) { await logErr("pay-create", "Stripe " + r.status + " session failed"); } if (!r.ok || !out || !out.url) return json({ message: "تعذر إنشاء صفحة الدفع. تواصل معنا عبر واتساب" }, 502);
     checkout_url = out.url; ref = out.id;
   } else {
     const key = await secret("chargily_key");
@@ -92,7 +97,7 @@ Deno.serve(async (req) => {
       }),
     });
     out = await r.json().catch(() => null);
-    if (!r.ok || !out || !out.checkout_url) return json({ message: "تعذر إنشاء صفحة الدفع. تواصل معنا عبر واتساب" }, 502);
+    if (!r.ok || !out || !out.checkout_url) { await logErr("pay-create", "Chargily " + r.status + " checkout failed"); } if (!r.ok || !out || !out.checkout_url) return json({ message: "تعذر إنشاء صفحة الدفع. تواصل معنا عبر واتساب" }, 502);
     checkout_url = out.checkout_url; ref = out.id;
   }
   await rest(`orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ payment_ref: ref }) });

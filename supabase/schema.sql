@@ -902,3 +902,266 @@ begin
 end $$;
 revoke all on function public.admin_set_private(text, text) from public, anon;
 grant execute on function public.admin_set_private(text, text) to authenticated;
+
+-- ============ v9: مراقبة الأخطاء، رمز واتساب، قائمة سوداء تلقائية، الحزم ============
+alter table public.orders add column if not exists promo text;
+
+-- ---- حزم وعروض ----
+create table if not exists public.bundles (
+  id bigint generated always as identity primary key,
+  name text not null check (char_length(name) between 2 and 80),
+  name_fr text not null default '' check (char_length(name_fr) <= 80),
+  active boolean not null default true,
+  kind text not null check (kind in ('percent','set')),
+  product_ids bigint[] not null default '{}' check (cardinality(product_ids) <= 10),
+  min_qty integer not null default 2 check (min_qty between 2 and 20),
+  value integer not null check (value > 0 and value <= 10000000),
+  created_at timestamptz not null default now(),
+  check (kind <> 'percent' or value <= 90),
+  check (kind <> 'set' or cardinality(product_ids) >= 2)
+);
+alter table public.bundles enable row level security;
+drop policy if exists "public read bundles" on public.bundles;
+create policy "public read bundles" on public.bundles for select to anon, authenticated using (active or public.is_admin());
+drop policy if exists "admin bundles" on public.bundles;
+create policy "admin bundles" on public.bundles for all to authenticated using (public.is_admin()) with check (public.is_admin());
+grant select on public.bundles to anon;
+grant select, insert, update, delete on public.bundles to authenticated;
+grant usage, select on sequence public.bundles_id_seq to authenticated;
+
+-- ---- رمز تأكيد الهاتف عبر واتساب (يتفعل فقط إذا كان واتساب مضبوطا وotp_required=1) ----
+create table if not exists public.otp_codes (
+  phone text primary key,
+  code_hash text,
+  expires_at timestamptz not null,
+  attempts integer not null default 0,
+  verified_until timestamptz
+);
+alter table public.otp_codes enable row level security;
+revoke all on public.otp_codes from anon, authenticated;
+
+create or replace function public.otp_enabled() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select value from public.settings where key = 'otp_required'), '0') = '1'
+     and coalesce((select value from public.settings where key = 'wa_enabled'), '0') = '1'
+     and coalesce((select value from public.settings where key = 'wa_tpl_otp'), '') <> ''
+     and coalesce((select value from public.private_settings where key = 'wa_token'), '') <> ''
+     and coalesce((select value from public.private_settings where key = 'wa_phone_id'), '') <> '' $$;
+revoke all on function public.otp_enabled() from public, anon, authenticated;
+
+create or replace function public.request_otp(p_phone text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare ip text := public.client_ip(); n int; code text; tpl text;
+begin
+  if not public.otp_enabled() then return false; end if;
+  if coalesce(p_phone,'') !~ '^0[5-7][0-9]{8}$' then raise exception 'رقم الهاتف غير صالح'; end if;
+  select count(*) into n from public.rate_events where kind = 'otp' and key = p_phone and ts > now() - interval '1 hour';
+  if n >= 3 then raise exception 'تجاوزت عدد المحاولات. حاول بعد ساعة أو تواصل معنا عبر واتساب'; end if;
+  select count(*) into n from public.rate_events where kind = 'otp' and key = 'ip:' || coalesce(ip,'?') and ts > now() - interval '1 hour';
+  if n >= 10 then raise exception 'تجاوزت عدد المحاولات. حاول لاحقا'; end if;
+  insert into public.rate_events(kind, key) values ('otp', p_phone), ('otp', 'ip:' || coalesce(ip,'?'));
+  code := lpad((abs(('x' || substr(replace(gen_random_uuid()::text,'-',''),1,8))::bit(32)::bigint) % 1000000)::text, 6, '0');
+  insert into public.otp_codes(phone, code_hash, expires_at, attempts, verified_until)
+  values (p_phone, encode(sha256(convert_to(code || ':' || p_phone, 'utf8')), 'hex'), now() + interval '10 minutes', 0, null)
+  on conflict (phone) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, verified_until = null;
+  select value into tpl from public.settings where key = 'wa_tpl_otp';
+  return public.wa_send(p_phone, tpl, array[code]);
+end $$;
+revoke all on function public.request_otp(text) from public;
+grant execute on function public.request_otp(text) to anon, authenticated;
+
+create or replace function public.verify_otp(p_phone text, p_code text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare r public.otp_codes%rowtype;
+begin
+  select * into r from public.otp_codes where phone = p_phone for update;
+  if not found or r.code_hash is null or r.expires_at < now() or r.attempts >= 5 then return false; end if;
+  update public.otp_codes set attempts = attempts + 1 where phone = p_phone;
+  if r.code_hash = encode(sha256(convert_to(coalesce(p_code,'') || ':' || p_phone, 'utf8')), 'hex') then
+    update public.otp_codes set code_hash = null, verified_until = now() + interval '20 minutes' where phone = p_phone;
+    return true;
+  end if;
+  return false;
+end $$;
+revoke all on function public.verify_otp(text,text) from public;
+grant execute on function public.verify_otp(text,text) to anon, authenticated;
+
+-- ---- قائمة سوداء تلقائية بعد عدد من المرتجعات (الافتراضي 2؛ 0 = معطّل) ----
+create or replace function public.auto_block_returns() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare n int; thr int; k int;
+begin
+  if new.status = 'returned' and old.status is distinct from 'returned' then
+    select coalesce(nullif((select value from public.settings where key = 'auto_block_returns'), '')::int, 2) into thr;
+    select count(*) into n from public.orders where phone = new.phone and status = 'returned';
+    if thr > 0 and n >= thr then
+      insert into public.blocked_phones(phone, reason) values (new.phone, 'تلقائي: ' || n || ' طلبات مرتجعة') on conflict do nothing;
+      get diagnostics k = row_count;
+      if k > 0 then perform public.tg_send('🚫 تم حظر الرقم ' || new.phone || ' تلقائيا بعد ' || n || ' طلبات مرتجعة'); end if;
+    end if;
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+revoke all on function public.auto_block_returns() from public, anon, authenticated;
+drop trigger if exists trg_auto_block on public.orders;
+create trigger trg_auto_block after update of status on public.orders for each row execute function public.auto_block_returns();
+
+-- ---- مراقبة الأخطاء ----
+create table if not exists public.error_log (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  source text not null,
+  message text not null
+);
+create index if not exists error_log_at on public.error_log(at desc);
+alter table public.error_log enable row level security;
+drop policy if exists "admin errors" on public.error_log;
+create policy "admin errors" on public.error_log for select to authenticated using (public.is_admin());
+drop policy if exists "owner errors del" on public.error_log;
+create policy "owner errors del" on public.error_log for delete to authenticated using (public.is_owner());
+grant select, delete on public.error_log to authenticated;
+
+create or replace function public.log_error_internal(p_src text, p_msg text) returns void
+language plpgsql security definer set search_path = public as $$
+declare s text := left(regexp_replace(coalesce(p_src,'?'), '[^a-zA-Z0-9_:.-]', '', 'g'), 30); m text := left(regexp_replace(coalesce(p_msg,''), '[[:cntrl:]]', ' ', 'g'), 400); dup int;
+begin
+  select count(*) into dup from public.error_log where source = s and message = m and at > now() - interval '10 minutes';
+  insert into public.error_log(source, message) values (s, m);
+  if dup = 0 then perform public.tg_send('⚠️ خطأ في المتجر [' || s || ']: ' || left(m, 300)); end if;
+  delete from public.error_log where at < now() - interval '30 days';
+end $$;
+revoke all on function public.log_error_internal(text,text) from public, anon, authenticated;
+
+create or replace function public.log_error(p_src text, p_msg text) returns void
+language plpgsql security definer set search_path = public as $$
+declare ip text := public.client_ip(); n int;
+begin
+  select count(*) into n from public.rate_events where kind = 'err' and key = coalesce(ip,'?') and ts > now() - interval '1 hour';
+  if n >= 20 then return; end if;
+  insert into public.rate_events(kind, key) values ('err', coalesce(ip,'?'));
+  perform public.log_error_internal('client:' || coalesce(p_src,''), p_msg);
+end $$;
+revoke all on function public.log_error(text,text) from public;
+grant execute on function public.log_error(text,text) to anon, authenticated;
+
+-- ---- create_order v4: رمز الهاتف + الحزم ----
+create or replace function public.create_order(
+  p_name text, p_phone text, p_wilaya text, p_address text,
+  p_payment text, p_items jsonb, p_delivery text default 'home',
+  p_coupon text default null, p_ip text default null
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  it jsonb; pr public.products%rowtype; rate public.shipping_rates%rowtype; cp public.coupons%rowtype;
+  q int; sub int := 0; disc int := 0; ship int; fee int; free_from int;
+  max_day int; max_hour int; max_ip int; cnt int; wil int; vr jsonb; unit int;
+  b public.bundles%rowtype; bd int; best int := 0; best_name text; cd int := 0; esub int; eq int; sets int; sumu int; qq int; mn int; pid bigint;
+  lines jsonb := '[]'::jsonb; oid bigint; caller_ip text; svc boolean := coalesce(auth.role(),'') = 'service_role';
+begin
+  if not svc and coalesce((select value from public.settings where key = 'turnstile_site_key'), '') <> '' then
+    raise exception 'التحقق الأمني مطلوب. حدّث الصفحة وحاول من جديد'; end if;
+  caller_ip := case when svc then p_ip else public.client_ip() end;
+
+  if length(trim(coalesce(p_name,''))) < 2 or length(p_name) > 100 then raise exception 'الاسم غير صالح'; end if;
+  if coalesce(p_phone,'') !~ '^0[5-7][0-9]{8}$' then raise exception 'رقم الهاتف غير صالح'; end if;
+  if length(trim(coalesce(p_wilaya,''))) < 1 or length(p_wilaya) > 60 then raise exception 'الولاية غير صالحة'; end if;
+  if length(trim(coalesce(p_address,''))) < 3 or length(p_address) > 300 then raise exception 'العنوان غير صالح'; end if;
+  if coalesce(p_payment,'') not in ('cod','online') then raise exception 'طريقة الدفع غير صالحة'; end if;
+  if coalesce(p_delivery,'') not in ('home','desk') then raise exception 'طريقة التوصيل غير صالحة'; end if;
+  if jsonb_typeof(p_items) <> 'array' or not (jsonb_array_length(p_items) between 1 and 30) then
+    raise exception 'السلة فارغة'; end if;
+
+  if exists (select 1 from public.blocked_phones where phone = p_phone) then
+    raise exception 'تعذر تسجيل الطلب. تواصل معنا عبر واتساب'; end if;
+  if public.otp_enabled() and not exists (select 1 from public.otp_codes where phone = p_phone and verified_until > now()) then
+    raise exception 'أكّد رقم هاتفك برمز واتساب أولا'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_day'), 3) into max_day;
+  select count(*) into cnt from public.orders
+    where phone = p_phone and created_at > now() - interval '24 hours' and status <> 'cancelled';
+  if cnt >= max_day then raise exception 'وصلت الحد الأقصى من الطلبات اليوم. تواصل معنا عبر واتساب'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_hour'), 100) into max_hour;
+  select count(*) into cnt from public.orders where created_at > now() - interval '1 hour';
+  if cnt >= max_hour then raise exception 'الموقع مشغول حاليا. حاول بعد قليل أو تواصل معنا عبر واتساب'; end if;
+  if caller_ip is not null then
+    select coalesce((select value::int from public.settings where key = 'max_orders_per_ip_hour'), 10) into max_ip;
+    select count(*) into cnt from public.orders
+      where ip = caller_ip and created_at > now() - interval '1 hour' and status <> 'cancelled';
+    if cnt >= max_ip then raise exception 'عدد كبير من الطلبات من نفس الاتصال. حاول لاحقا أو تواصل معنا عبر واتساب'; end if;
+  end if;
+
+  begin wil := split_part(p_wilaya, ' - ', 1)::int; exception when others then wil := null; end;
+  if wil is null or wil not between 1 and 58 then raise exception 'الولاية غير صالحة'; end if;
+
+  for it in select value from jsonb_array_elements(p_items) loop
+    select * into pr from public.products where id = (it->>'id')::bigint and active for update;
+    if not found then raise exception 'منتج غير متوفر'; end if;
+    if not pr.in_stock then raise exception 'نفذت الكمية: %', pr.name; end if;
+    q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
+    vr := null; unit := pr.price;
+    if jsonb_array_length(pr.variants) > 0 then
+      select v into vr from jsonb_array_elements(pr.variants) v where v->>'id' = it->>'v';
+      if vr is null then raise exception 'اختر خيار المنتج: %', pr.name; end if;
+      if coalesce((vr->>'in')::boolean, true) is false then raise exception 'نفذت الكمية: % (%)', pr.name, vr->>'label'; end if;
+      unit := (vr->>'price')::int;
+      if nullif(vr->>'stock','') is not null then
+        if (vr->>'stock')::int < q then raise exception 'الكمية المتوفرة من % (%) هي %', pr.name, vr->>'label', vr->>'stock'; end if;
+        perform public.adjust_variant_stock(pr.id, vr->>'id', -q);
+      end if;
+    elsif pr.stock is not null then
+      if pr.stock < q then raise exception 'الكمية المتوفرة من % هي %', pr.name, pr.stock; end if;
+      update public.products set stock = stock - q where id = pr.id;
+    end if;
+    sub := sub + unit * q;
+    lines := lines || (jsonb_build_object('id', pr.id, 'name', pr.name, 'price', unit, 'q', q)
+             || case when vr is null then '{}'::jsonb else jsonb_build_object('v', vr->>'id', 'vl', vr->>'label') end);
+  end loop;
+
+  -- الحزم: نأخذ أفضل عرض واحد فقط (لا تتراكم)
+  for b in select * from public.bundles where active loop
+    bd := 0;
+    if b.kind = 'percent' then
+      select coalesce(sum((l->>'price')::int * (l->>'q')::int), 0), coalesce(sum((l->>'q')::int), 0) into esub, eq
+        from jsonb_array_elements(lines) l where cardinality(b.product_ids) = 0 or (l->>'id')::bigint = any(b.product_ids);
+      if eq >= b.min_qty then bd := (esub * b.value) / 100; end if;
+    elsif cardinality(b.product_ids) >= 2 then
+      sets := null; sumu := 0;
+      foreach pid in array b.product_ids loop
+        select coalesce(sum((l->>'q')::int), 0), coalesce(min((l->>'price')::int), 0) into qq, mn
+          from jsonb_array_elements(lines) l where (l->>'id')::bigint = pid;
+        sets := least(coalesce(sets, qq), qq); sumu := sumu + mn;
+      end loop;
+      if sets > 0 and sumu > b.value then bd := sets * (sumu - b.value); end if;
+    end if;
+    if bd > best then best := bd; best_name := b.name; end if;
+  end loop;
+
+  if coalesce(trim(p_coupon),'') <> '' then
+    select * into cp from public.coupons where code = upper(trim(p_coupon)) for update;
+    if not found or not cp.active or (cp.expires_at is not null and cp.expires_at < now())
+       or (cp.max_uses is not null and cp.used >= cp.max_uses) or sub < cp.min_total then
+      raise exception 'كود الخصم غير صالح'; end if;
+    cd := least(sub, case cp.kind when 'percent' then (sub * cp.value) / 100 else cp.value end);
+    update public.coupons set used = used + 1 where code = cp.code;
+  end if;
+  disc := least(sub, best + cd);
+
+  select coalesce((select value::int from public.settings where key = 'shipping_fee'), 600) into fee;
+  select coalesce((select value::int from public.settings where key = 'free_shipping_from'), 8000) into free_from;
+  select * into rate from public.shipping_rates where wilaya_code = wil;
+  if found then
+    ship := case p_delivery when 'desk' then rate.desk else rate.home end;
+    if ship is null then raise exception 'التوصيل للمكتب غير متوفر في هذه الولاية'; end if;
+  else ship := fee; end if;
+  if sub - disc >= free_from then ship := 0; end if;
+
+  insert into public.orders(name, phone, wilaya, address, payment, items, subtotal, shipping, total, delivery, discount, coupon, ip, promo)
+  values (trim(p_name), p_phone, trim(p_wilaya), trim(p_address), p_payment, lines, sub, ship, sub - disc + ship, p_delivery,
+          disc, nullif(upper(trim(coalesce(p_coupon,''))),''), caller_ip, case when best > 0 then best_name end)
+  returning id into oid;
+  delete from public.carts where phone = p_phone;
+  delete from public.otp_codes where phone = p_phone;
+  return jsonb_build_object('id', oid, 'subtotal', sub, 'discount', disc, 'bundle', case when best > 0 then best_name end, 'shipping', ship, 'total', sub - disc + ship);
+end $$;
+revoke all on function public.create_order(text,text,text,text,text,jsonb,text,text,text) from public;
+grant execute on function public.create_order(text,text,text,text,text,jsonb,text,text,text) to anon, authenticated, service_role;

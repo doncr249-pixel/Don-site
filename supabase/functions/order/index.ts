@@ -14,6 +14,11 @@ const rest = (path: string, init: RequestInit = {}) =>
     headers: { apikey: SVC, Authorization: `Bearer ${SVC}`, "content-type": "application/json", ...(init.headers || {}) },
   });
 
+// تنبيه المالك (سجل الأخطاء + تلغرام). لا يُفشل الطلب أبدا.
+const logErr = async (src: string, msg: string) => {
+  try { await rest("rpc/log_error_internal", { method: "POST", body: JSON.stringify({ p_src: src, p_msg: msg }) }); } catch { /* ignore */ }
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return json({ message: "method" }, 405);
@@ -32,7 +37,7 @@ Deno.serve(async (req) => {
   try {
     const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
     ok = !!(await r.json()).success;
-  } catch { return json({ message: "تعذر التحقق. حاول من جديد" }, 503); }
+  } catch { await logErr("order", "Turnstile verify unreachable"); return json({ message: "تعذر التحقق. حاول من جديد" }, 503); }
   if (!ok) return json({ message: "فشل التحقق الأمني. حدّث الصفحة وحاول من جديد" }, 400);
 
   const r = await rest("rpc/create_order", {
@@ -44,6 +49,7 @@ Deno.serve(async (req) => {
     }),
   });
   const out = await r.json().catch(() => null);
+  if (!r.ok && r.status >= 500) await logErr("order", "create_order " + r.status + ": " + String((out && out.message) || "").slice(0, 200));
   if (!r.ok) return json({ message: (out && out.message) || "تعذر تسجيل الطلب" }, r.status >= 500 ? 502 : 400);
   return json(out);
 });

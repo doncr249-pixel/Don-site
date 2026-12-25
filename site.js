@@ -93,13 +93,13 @@ const I18N={
     shipCalc:"حسب الولاية",noOnline:"الدفع الإلكتروني غير مفعّل بعد. اختار الدفع عند الاستلام.",sending:"جاري تسجيل الطلب...",confirm:"تأكيد الطلب",
     done:n=>"تم تسجيل طلبك"+(n?" رقم #"+n:"")+". اضغط موافق لتأكيده عبر واتساب.",home:"للمنزل",desk:"للمكتب",
     waNew:"طلب جديد 🛒",waShip:"التوصيل",waTotal:"الإجمالي",waName:"الاسم",waPhone:"الهاتف",waWilaya:"الولاية",waAddr:"العنوان",waPay:"الدفع",
-    waDelivery:"نوع التوصيل",coupon:"كود الخصم",couponApply:"تطبيق",couponBad:"كود غير صالح أو منتهي",couponOk:d=>"تم الخصم: -"+d,discount:"الخصم",fsBar:n=>"بقي "+n+" للتوصيل المجاني",fsDone:"🎉 التوصيل مجاني",upsell:"قد يعجبك أيضا",choose:"اختر",reviews:"آراء الزبائن",noReviews:"لا توجد آراء بعد",paying:"جاري تحويلك لصفحة الدفع...",payFail:"تعذر فتح صفحة الدفع. سنكمل الطلب عبر واتساب.",payCod:"عند الاستلام",payOnline:"إلكتروني",payRedot:"RedotPay (دولار)",redotInfo:(a,id)=>"لإتمام الطلب حوّل "+a+" إلى RedotPay ID: "+id+"\nثم ابعث صورة وصل التحويل في واتساب (سنفتحه لك الآن) وسنؤكد طلبك.",
+    waDelivery:"نوع التوصيل",coupon:"كود الخصم",couponApply:"تطبيق",couponBad:"كود غير صالح أو منتهي",couponOk:d=>"تم الخصم: -"+d,otpAsk:"أكّد رقمك: أرسلنا رمزا من 6 أرقام عبر واتساب",otpSend:"أرسل الرمز",otpVerify:"تأكيد",otpOk:"تم تأكيد الرقم ✅. اضغط تأكيد الطلب",otpBad:"الرمز غير صحيح أو منتهي",otpFail:"تعذر إرسال الرمز. تواصل معنا عبر واتساب",otpSent:"تم إرسال الرمز عبر واتساب",discount:"الخصم",fsBar:n=>"بقي "+n+" للتوصيل المجاني",fsDone:"🎉 التوصيل مجاني",upsell:"قد يعجبك أيضا",choose:"اختر",reviews:"آراء الزبائن",noReviews:"لا توجد آراء بعد",paying:"جاري تحويلك لصفحة الدفع...",payFail:"تعذر فتح صفحة الدفع. سنكمل الطلب عبر واتساب.",payCod:"عند الاستلام",payOnline:"إلكتروني",payRedot:"RedotPay (دولار)",redotInfo:(a,id)=>"لإتمام الطلب حوّل "+a+" إلى RedotPay ID: "+id+"\nثم ابعث صورة وصل التحويل في واتساب (سنفتحه لك الآن) وسنؤكد طلبك.",
     waProduct:(n,d)=>"السلام عليكم، حاب نطلب: "+n+" ("+d+")",social:{instagram:"انستغرام",facebook:"فيسبوك",tiktok:"تيك توك"}},
   fr:{waHello:"Bonjour, je souhaite commander : ",cur:"DA",all:"Tout",add:"Ajouter au panier",soldOut:"Épuisé",left:n=>"Plus que "+n,empty:"Panier vide",free:"Gratuit",pickWilaya:"Choisir la wilaya",
     shipCalc:"selon la wilaya",noOnline:"Paiement en ligne non activé. Choisissez le paiement à la livraison.",sending:"Enregistrement...",confirm:"Confirmer la commande",
     done:n=>"Commande"+(n?" n°"+n:"")+" enregistrée. Appuyez sur OK pour la confirmer sur WhatsApp.",home:"À domicile",desk:"Au bureau (point relais)",
     waNew:"Nouvelle commande 🛒",waShip:"Livraison",waTotal:"Total",waName:"Nom",waPhone:"Téléphone",waWilaya:"Wilaya",waAddr:"Adresse",waPay:"Paiement",
-    waDelivery:"Type de livraison",coupon:"Code promo",couponApply:"Appliquer",couponBad:"Code invalide ou expiré",couponOk:d=>"Réduction : -"+d,discount:"Réduction",fsBar:n=>"Plus que "+n+" pour la livraison gratuite",fsDone:"🎉 Livraison gratuite",upsell:"Vous aimerez aussi",choose:"Choisir",reviews:"Avis clients",noReviews:"Aucun avis pour le moment",paying:"Redirection vers le paiement...",payFail:"Impossible d’ouvrir le paiement. Nous continuons via WhatsApp.",payCod:"À la livraison",payOnline:"En ligne",payRedot:"RedotPay (USD)",redotInfo:(a,id)=>"Pour finaliser, envoyez "+a+" vers RedotPay ID : "+id+"\nPuis envoyez la photo du reçu sur WhatsApp (ouverture maintenant) et nous confirmerons votre commande.",
+    waDelivery:"Type de livraison",coupon:"Code promo",couponApply:"Appliquer",couponBad:"Code invalide ou expiré",couponOk:d=>"Réduction : -"+d,otpAsk:"Confirmez votre numéro : code à 6 chiffres envoyé par WhatsApp",otpSend:"Envoyer le code",otpVerify:"Valider",otpOk:"Numéro confirmé ✅. Validez la commande",otpBad:"Code incorrect ou expiré",otpFail:"Envoi impossible. Contactez-nous sur WhatsApp",otpSent:"Code envoyé par WhatsApp",discount:"Réduction",fsBar:n=>"Plus que "+n+" pour la livraison gratuite",fsDone:"🎉 Livraison gratuite",upsell:"Vous aimerez aussi",choose:"Choisir",reviews:"Avis clients",noReviews:"Aucun avis pour le moment",paying:"Redirection vers le paiement...",payFail:"Impossible d’ouvrir le paiement. Nous continuons via WhatsApp.",payCod:"À la livraison",payOnline:"En ligne",payRedot:"RedotPay (USD)",redotInfo:(a,id)=>"Pour finaliser, envoyez "+a+" vers RedotPay ID : "+id+"\nPuis envoyez la photo du reçu sur WhatsApp (ouverture maintenant) et nous confirmerons votre commande.",
     waProduct:(n,d)=>"Bonjour, je souhaite commander : "+n+" ("+d+")",social:{instagram:"Instagram",facebook:"Facebook",tiktok:"TikTok"}}
 };
 const T=(k,...a)=>{const v=I18N[LANG][k]!==undefined?I18N[LANG][k]:I18N.ar[k];return typeof v==="function"?v(...a):v};
@@ -215,10 +215,35 @@ function addToStoredCart(pid){
   return true;
 }
 function loadRemote(){return _remote||(_remote=_load())}
+/* الحزم والعروض: نفس منطق السيرفر (السيرفر هو المرجع عند الطلب) */
+let BUNDLES=[];
+function bundleBest(lines){
+  let best=0,name="";
+  for(const b of BUNDLES){
+    let bd=0;const ids=b.product_ids||[];
+    if(b.kind==="percent"){
+      const el=lines.filter(l=>!ids.length||ids.includes(l.id));
+      const q=el.reduce((s,l)=>s+l.q,0),sum=el.reduce((s,l)=>s+l.price*l.q,0);
+      if(q>=b.min_qty)bd=Math.floor(sum*b.value/100);
+    }else if(ids.length>=2){
+      let sets=null,sumu=0;
+      for(const id of ids){const ls=lines.filter(l=>l.id===id);const q=ls.reduce((s,l)=>s+l.q,0);const mn=ls.length?Math.min(...ls.map(l=>l.price)):0;sets=sets===null?q:Math.min(sets,q);sumu+=mn}
+      if(sets>0&&sumu>b.value)bd=sets*(sumu-b.value);
+    }
+    if(bd>best){best=bd;name=(LANG==="fr"&&b.name_fr)?b.name_fr:b.name}
+  }
+  return{amount:best,name};
+}
+/* تسجيل أخطاء الواجهة (يصلنا تنبيه تلغرام). بحد أقصى 3 لكل صفحة */
+let _errN=0;
+function logErr(src,msg){try{if(_errN>=3||!SB.on())return;_errN++;SB.rpc("log_error",{p_src:String(src).slice(0,20),p_msg:String(msg).slice(0,300)}).catch(()=>{})}catch(e){}}
+addEventListener("error",e=>{if(e&&e.filename&&e.filename.indexOf(location.origin)===0)logErr("js",(e.message||"")+" @"+(e.filename||"").split("/").pop()+":"+e.lineno)});
+addEventListener("unhandledrejection",e=>{const m=e&&e.reason&&(e.reason.message||String(e.reason))||"";if(m&&!/Failed to fetch|NetworkError|Load failed|aborted/i.test(m))logErr("promise",m)});
 async function _load(){
   if(!SB.on()){initTracking();return false}
   try{
-    const [prods,sets,rates]=await Promise.all([SB.get("products?active=eq.true&order=id"),SB.get("settings?select=key,value"),SB.get("shipping_rates?select=*").catch(()=>[])]);
+    const [prods,sets,rates,bnd]=await Promise.all([SB.get("products?active=eq.true&order=id"),SB.get("settings?select=key,value"),SB.get("shipping_rates?select=*").catch(()=>[]),SB.get("bundles?active=eq.true&select=*").catch(()=>[])]);
+    BUNDLES=Array.isArray(bnd)?bnd.filter(b=>b&&(b.kind==="percent"||b.kind==="set")):[];
     RATES={};(rates||[]).forEach(r=>{RATES[r.wilaya_code]={home:r.home,desk:r.desk}});
     if(Array.isArray(prods)&&prods.length){
       PRODUCTS=prods.map(r=>({id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",stock:r.stock==null?null:r.stock,nameFr:r.name_fr||"",descFr:r.descr_fr||"",catFr:r.cat_fr||"",inStock:r.in_stock!==false&&(r.stock==null||r.stock>0)||(Array.isArray(r.variants)&&r.variants.length>0&&r.in_stock!==false),variants:cleanVariants(r.variants),vLabel:r.variant_label||"",vLabelFr:r.variant_label_fr||""}));

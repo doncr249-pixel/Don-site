@@ -384,6 +384,29 @@ async function profitCard(list,costs){
   // مكان ثابت للفلاتر: نعيد بناء الجسم فقط
   return wrap;
 }
+/* الحزم: خصم نسبة عند شراء كمية، أو سعر ثابت لمجموعة منتجات. السيرفر يحسب أفضل عرض واحد فقط */
+async function bundlesCard(prods){
+  const card=h("div",{class:"card"},h("b",{},"🎁 حزم وعروض"));
+  const rows=await api("bundles?select=*&order=id.desc");
+  const nameOf=id=>(prods.find(p=>p.id===id)||{name:"#"+id}).name;
+  const desc=b=>b.kind==="percent"?("خصم "+b.value+"% عند شراء "+b.min_qty+"+ قطع من "+(b.product_ids.length?b.product_ids.map(nameOf).join("، "):"كل المنتجات")):("طقم: "+b.product_ids.map(nameOf).join(" + ")+" بسعر "+b.value);
+  rows.forEach(b=>card.append(h("div",{class:"row",style:"margin-top:6px"},h("span",{style:"flex:1"},(b.active?"✅ ":"⏸ ")+b.name+" — "+desc(b)),
+    h("button",{class:"b g",onclick:async()=>{try{await api("bundles?id=eq."+b.id,{method:"PATCH",body:JSON.stringify({active:!b.active})});showApp()}catch(e){msg(e.message,true)}}},b.active?"إيقاف":"تفعيل"),
+    h("button",{class:"b r",onclick:async()=>{if(!confirm("حذف العرض؟"))return;try{await api("bundles?id=eq."+b.id,{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"✕"))));
+  const nm=h("input",{placeholder:"اسم العرض (يظهر للزبون)"}),nf=h("input",{placeholder:"Nom (FR)",dir:"ltr"});
+  const kind=h("select",{},h("option",{value:"percent"},"خصم % عند شراء كمية"),h("option",{value:"set"},"طقم بسعر ثابت (منتجان فأكثر)"));
+  const mq=h("input",{type:"number",min:"2",max:"20",value:"2",placeholder:"أقل كمية"}),val=h("input",{type:"number",min:"1",placeholder:"النسبة % أو سعر الطقم"});
+  const checks=prods.map(p=>{const c=h("input",{type:"checkbox"});return{p,c,el:h("label",{style:"display:inline-block;margin:2px 8px 2px 0"},c," "+p.name)}});
+  card.append(h("b",{style:"display:block;margin-top:10px"},"إضافة عرض"),h("div",{class:"row",style:"margin-top:4px"},nm,nf),h("div",{class:"row",style:"margin-top:4px"},kind,mq,val),
+    h("div",{class:"muted",style:"margin-top:4px"},"اختر المنتجات (فارغ = كل المنتجات، للخصم % فقط):"),h("div",{},...checks.map(x=>x.el)),
+    h("button",{class:"b",style:"margin-top:6px",onclick:async()=>{
+      const ids=checks.filter(x=>x.c.checked).map(x=>x.p.id),v=Math.round(Number(val.value)),k=kind.value;
+      if(nm.value.trim().length<2||!(v>0))return msg("الاسم والقيمة ضروريان",true);
+      if(k==="percent"&&v>90)return msg("النسبة القصوى 90%",true);
+      if(k==="set"&&ids.length<2)return msg("الطقم يحتاج منتجين على الأقل",true);
+      try{await api("bundles",{method:"POST",body:JSON.stringify({name:nm.value.trim(),name_fr:nf.value.trim(),kind:k,product_ids:ids,min_qty:Math.max(2,Math.round(Number(mq.value))||2),value:v})});msg("تم");showApp()}catch(e){msg(e.message,true)}}},"إضافة العرض"));
+  return card;
+}
 async function loadProducts(){
   const list=await api("products?select=*&order=id");
   // التكلفة سرية (جدول للمالك فقط). الموظف لا يراها.
@@ -447,7 +470,7 @@ async function loadProducts(){
   }
   list.forEach(p=>box.append(editor(p)));
   const add=h("div",{class:"card"},h("b",{},"منتج جديد"),editor({}));
-  app.append(box,add,h("div",{class:"muted"},"صفحات المنتجات الثابتة (للقوقل) تتحدث عندما نعاود توليدها. المنتجات الجديدة تبان في المتجر مباشرة."));
+  app.append(box,add,await bundlesCard(list),h("div",{class:"muted"},"صفحات المنتجات الثابتة (للقوقل) تتحدث عندما نعاود توليدها. المنتجات الجديدة تبان في المتجر مباشرة."));
 }
 
 const SET_FIELDS=[
@@ -534,6 +557,22 @@ async function loadSettings(){
   const tg1=secret("توكن البوت (من @BotFather)","telegram_token"),tg2=secret("Chat ID","telegram_chat_id","رقم المحادثة");
   const tg=h("div",{class:"card"},h("b",{},"إشعارات تلغرام"),h("div",{class:"muted",style:"margin:4px 0 8px"},"يتخزنون في مكان سري ولا يمكن قراءتهم من الموقع. تصلك رسالة عند كل طلب جديد وعند كل دفع إلكتروني."),tg1.el,tg2.el,
     h("button",{class:"b",onclick:()=>saveSecrets([tg1,tg2])},"حفظ"));
+  // حماية الطلبات
+  const otpOn=h("input",{type:"checkbox"});otpOn.checked=cur.otp_required==="1";
+  const otpT=h("input",{value:cur.wa_tpl_otp||"",placeholder:"otp_code",dir:"ltr"}),abr=h("input",{type:"number",min:"0",max:"10",value:cur.auto_block_returns??"2"});
+  const prot=h("div",{class:"card"},h("b",{},"🛡️ حماية الطلبات"),
+    h("label",{class:"muted",style:"display:block;margin-top:6px"},"حظر تلقائي للرقم بعد كم طلب مرتجع (0 = معطّل، الافتراضي 2)"),abr,
+    h("div",{class:"muted",style:"margin:10px 0 4px"},"رمز تأكيد عبر واتساب قبل الطلب: يمنع الأرقام الوهمية. يحتاج واتساب التلقائي مفعّلا (البطاقة بالأسفل) وقالب رمز معتمد من Meta فيه متغير واحد (الرمز). إذا فشل الإرسال يتواصل الزبون معك عبر واتساب."),
+    h("label",{class:"muted"},"اسم قالب الرمز"),otpT,h("label",{class:"row",style:"margin-top:6px"},otpOn," فرض رمز التأكيد على كل طلب"),
+    h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{try{
+      if(otpOn.checked&&!(cur.wa_enabled==="1"&&otpT.value.trim()))return msg("فعّل واتساب التلقائي وحدد اسم قالب الرمز أولا",true);
+      await putSet({otp_required:otpOn.checked?"1":"0",wa_tpl_otp:otpT.value.trim(),auto_block_returns:String(Math.max(0,Math.min(10,Math.round(Number(abr.value)||0))))});msg("تم الحفظ");showApp()}catch(e){msg(e.message,true)}}},"حفظ"));
+  // سجل الأخطاء
+  const errs=h("div",{class:"card"},h("b",{},"⚠️ سجل الأخطاء (آخر 30 يوم)"));
+  try{const er=await api("error_log?select=*&order=id.desc&limit=15");
+    if(!er.length)errs.append(h("div",{class:"muted",style:"margin-top:4px"},"لا أخطاء. 👌"));
+    er.forEach(x=>errs.append(h("div",{style:"margin-top:4px;font-size:.82rem;word-break:break-word"},h("span",{class:"muted"},new Date(x.at).toLocaleString("ar-DZ")+" • "+x.source+" • "),x.message)));
+    if(er.length&&ROLE==="owner")errs.append(h("button",{class:"b g",style:"margin-top:6px",onclick:async()=>{try{await api("error_log?id=gt.0",{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"مسح السجل"))}catch(e){errs.append(h("div",{class:"muted"},"تعذر التحميل"))}
   // واتساب تلقائي (WhatsApp Cloud API)
   const waOn=h("input",{type:"checkbox"});waOn.checked=cur.wa_enabled==="1";
   const waT1=secret("Access Token (دائم)","wa_token"),waT2=secret("Phone Number ID","wa_phone_id","رقم تعريف الهاتف");
@@ -600,7 +639,7 @@ async function loadSettings(){
   const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
   ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
-  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,wa,bk,adm,conn);
+  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,prot,wa,errs,bk,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");
