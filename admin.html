@@ -420,6 +420,11 @@ async function loadProducts(){
       if(!up.files[0])return;
       try{msg("جاري رفع الصورة...");f.image_url.value=await uploadImage(up.files[0]);msg("تم رفع الصورة. اضغط حفظ لتثبيتها")}catch(e){msg(e.message,true)}
     };
+    // صور إضافية (حتى 6): رابط في كل سطر، أو ارفع صورة فتُضاف تلقائيا
+    const imgsTa=h("textarea",{rows:"3",dir:"ltr",placeholder:"https://... (رابط صورة في كل سطر)",style:"width:100%"});imgsTa.value=(Array.isArray(p.images)?p.images:[]).join("\n");
+    const up2=h("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
+    up2.onchange=async()=>{if(!up2.files[0])return;if(imgsTa.value.split("\n").filter(x=>x.trim()).length>=6)return msg("الحد الأقصى 6 صور إضافية",true);
+      try{msg("جاري رفع الصورة...");const u=await uploadImage(up2.files[0]);imgsTa.value=(imgsTa.value.trim()?imgsTa.value.trim()+"\n":"")+u;up2.value="";msg("تمت الإضافة. اضغط حفظ")}catch(e){msg(e.message,true)}};
     // خيارات المنتج (حجم/لون...): كل خيار له سعر ومخزون. إذا زدت خيارات، سعر المنتج يصير "من أقل سعر"
     const vars=(Array.isArray(p.variants)?p.variants:[]).map(v=>({...v}));
     const vLab=h("input",{value:p.variant_label||"",placeholder:"عنوان الخيارات: الحجم، اللون..."});
@@ -444,6 +449,9 @@ async function loadProducts(){
     const save=h("button",{class:"b",onclick:async()=>{
       const body={name:f.name.value.trim(),descr:f.descr.value.trim(),cat:f.cat.value.trim(),price:parseInt(f.price.value,10),old_price:f.old_price.value===""?null:parseInt(f.old_price.value,10),emoji:f.emoji.value||"🛍️",slug:f.slug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,"-"),image_url:f.image_url.value.trim()||null,active:act.checked,in_stock:stk.checked,stock:f.stock.value===""?null:Math.max(0,parseInt(f.stock.value,10)||0),name_fr:f.name_fr.value.trim()||null,descr_fr:f.descr_fr.value.trim()||null,cat_fr:f.cat_fr.value.trim()||null};
       const vs=readVars();if(vs===null)return;
+      const imgs=imgsTa.value.split("\n").map(x=>x.trim()).filter(Boolean);
+      if(imgs.length>6||imgs.some(u=>!/^https:\/\/\S+$/.test(u)))return msg("الصور الإضافية: حتى 6 روابط تبدأ بـ https://",true);
+      body.images=imgs;
       body.variants=vs;body.variant_label=vLab.value.trim();body.variant_label_fr=vLabFr.value.trim();
       if(vs.length){body.price=Math.min(...vs.map(v=>v.price));body.old_price=null}
       if(!body.name||!body.slug||isNaN(body.price)){return msg("الاسم والرابط (slug) والسعر ضروريين",true)}
@@ -464,6 +472,7 @@ async function loadProducts(){
     const del=p.id?h("button",{class:"b r",onclick:async()=>{if(!confirm("حذف "+p.name+"؟ الأحسن تخفيه بدل الحذف."))return;try{await api("products?id=eq."+p.id,{method:"DELETE"});showApp()}catch(e){msg(e.message,true)}}},"حذف"):"";
     return h("div",{class:"o"},
       h("div",{class:"pg"},field("الاسم",f.name),field("الحجم/الوصف",f.descr),field("الفئة",f.cat),field("السعر دج",f.price),field("السعر القديم",f.old_price),field("رمز",f.emoji),field("الرابط (slug)",f.slug),field("رابط الصورة",f.image_url),field("رفع صورة",up),field("الكمية بالمخزون",f.stock),field("الاسم بالفرنسية",f.name_fr),field("الوصف بالفرنسية",f.descr_fr),field("الفئة بالفرنسية",f.cat_fr)),
+      h("div",{style:"margin-top:10px"},h("b",{},"صور إضافية (معرض المنتج)"),imgsTa,up2),
       vbox,
       canCost?h("div",{style:"margin-top:8px"},h("label",{},"تكلفة المنتج الأساسي دج (سرية، للأرباح فقط. للخيارات: خانة «تكلفة» في كل خيار)"),cost0):"",
       h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del));
@@ -557,6 +566,22 @@ async function loadSettings(){
   const tg1=secret("توكن البوت (من @BotFather)","telegram_token"),tg2=secret("Chat ID","telegram_chat_id","رقم المحادثة");
   const tg=h("div",{class:"card"},h("b",{},"إشعارات تلغرام"),h("div",{class:"muted",style:"margin:4px 0 8px"},"يتخزنون في مكان سري ولا يمكن قراءتهم من الموقع. تصلك رسالة عند كل طلب جديد وعند كل دفع إلكتروني."),tg1.el,tg2.el,
     h("button",{class:"b",onclick:()=>saveSecrets([tg1,tg2])},"حفظ"));
+  // نصوص المتجر والتتبع والشكر
+  const tx=(k,rows)=>{const t=h("textarea",{rows:String(rows||3),style:"width:100%"});t.value=cur[k]||"";t.maxLength=2500;return t};
+  const abAr=tx("about_text"),abFr=tx("about_text_fr"),poAr=tx("policy_text",4),poFr=tx("policy_text_fr",4);
+  const cUrl=h("input",{value:cur.courier_track_url||"",dir:"ltr",placeholder:"https://yalidine.app/app/colis.php?tracking={code}"});
+  const pcp=h("input",{type:"number",min:"0",max:"50",value:cur.post_coupon_pct??"0"}),pcT=h("input",{value:cur.wa_tpl_coupon||"",placeholder:"thanks_coupon",dir:"ltr"});
+  const txt=h("div",{class:"card"},h("b",{},"📝 نصوص المتجر والتتبع"),
+    h("div",{class:"muted",style:"margin:4px 0"},"نص فارغ = يبقى النص الافتراضي. السياسة تظهر في المتجر فقط إذا كتبتها."),
+    h("label",{class:"muted"},"من نحن (عربي)"),abAr,h("label",{class:"muted"},"À propos (FR)"),abFr,
+    h("label",{class:"muted"},"سياسة التوصيل والإرجاع (عربي)"),poAr,h("label",{class:"muted"},"Livraison et retours (FR)"),poFr,
+    h("label",{class:"muted"},"رابط تتبع شركة التوصيل (استعمل {code} مكان رقم التتبع)"),cUrl,
+    h("b",{style:"display:block;margin-top:10px"},"🎁 كوبون شكر بعد التسليم"),
+    h("div",{class:"muted",style:"margin:4px 0"},"عند تحويل الطلب إلى «مسلّم» ينشئ كوبونا لمرة واحدة صالحا 30 يوما. يُرسل بواتساب إذا ضبطت قالب (3 متغيرات: الاسم، الكود، النسبة)، وإلا يصلك تنبيه تلغرام لترسله يدويا. 0 = معطّل."),
+    h("label",{class:"muted"},"نسبة الخصم % (0-50)"),pcp,h("label",{class:"muted"},"اسم قالب واتساب للكوبون (اختياري)"),pcT,
+    h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{try{
+      const u=cUrl.value.trim();if(u&&!/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(u))return msg("رابط التتبع لازم يبدأ بـ https:// ويحتوي {code}",true);
+      await putSet({about_text:abAr.value.trim(),about_text_fr:abFr.value.trim(),policy_text:poAr.value.trim(),policy_text_fr:poFr.value.trim(),courier_track_url:u,post_coupon_pct:String(Math.max(0,Math.min(50,Math.round(Number(pcp.value)||0)))),wa_tpl_coupon:pcT.value.trim()});msg("تم الحفظ")}catch(e){msg(e.message,true)}}},"حفظ"));
   // حماية الطلبات
   const otpOn=h("input",{type:"checkbox"});otpOn.checked=cur.otp_required==="1";
   const otpT=h("input",{value:cur.wa_tpl_otp||"",placeholder:"otp_code",dir:"ltr"}),abr=h("input",{type:"number",min:"0",max:"10",value:cur.auto_block_returns??"2"});
@@ -639,7 +664,7 @@ async function loadSettings(){
   const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
   ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
-  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,prot,wa,errs,bk,adm,conn);
+  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,prot,wa,errs,bk,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

@@ -148,6 +148,7 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
 
 <section id="products">
   <h2>منتجاتنا</h2>
+  <div id="srch" style="display:none;max-width:560px;margin:0 auto 14px;gap:8px;grid-template-columns:1fr auto"><input id="q" type="search" autocomplete="off" aria-label="search" style="padding:10px 14px;border:1px solid #ccc;border-radius:12px"><select id="sort" aria-label="sort" style="padding:10px;border:1px solid #ccc;border-radius:12px"><option value="">-</option><option value="low"></option><option value="high"></option></select></div>
   <div class="filters" id="filters"></div>
   <div class="grid" id="grid"><!--SSR--><div class="p"><a class="pic" href="p/habba-baraka.html">🫙</a><div class="pb"><h3><a href="p/habba-baraka.html">زيت حبة البركة</a></h3><small>100 مل</small><div class="price">1 200 دج<span class="old">1 500 دج</span></div><button class="add">أضف للسلة</button></div></div><div class="p"><a class="pic" href="p/argan.html">🌰</a><div class="pb"><h3><a href="p/argan.html">زيت الأركان</a></h3><small>50 مل</small><div class="price">2 200 دج</div><button class="add">أضف للسلة</button></div></div><div class="p"><a class="pic" href="p/honey.html">🍯</a><div class="pb"><h3><a href="p/honey.html">عسل طبيعي</a></h3><small>500 غ</small><div class="price">2 800 دج<span class="old">3 200 دج</span></div><button class="add">أضف للسلة</button></div></div><div class="p"><a class="pic" href="p/soap.html">🧼</a><div class="pb"><h3><a href="p/soap.html">صابون طبيعي</a></h3><small>قطعة</small><div class="price">450 دج</div><button class="add">أضف للسلة</button></div></div><div class="p"><a class="pic" href="p/hand-cream.html">🧴</a><div class="pb"><h3><a href="p/hand-cream.html">كريم اليدين</a></h3><small>75 مل</small><div class="price">900 دج</div><button class="add">أضف للسلة</button></div></div><div class="p"><a class="pic" href="p/shampoo.html">🌿</a><div class="pb"><h3><a href="p/shampoo.html">شامبو طبيعي</a></h3><small>250 مل</small><div class="price">1 400 دج</div><button class="add">أضف للسلة</button></div></div><!--/SSR--></div>
 </section>
@@ -156,6 +157,7 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
   <h2>عن المتجر</h2>
   <p style="text-align:center;max-width:720px;margin:0 auto">متجر الطبيعة متجر إلكتروني جزائري لمنتجات العناية الطبيعية. نبيع: زيت حبة البركة، زيت الأركان، عسل طبيعي، صابون طبيعي، كريم اليدين، شامبو طبيعي. نوصل لـ 58 ولاية، ويمكنك الدفع عند الاستلام. الأسعار بالدينار الجزائري، وكل منتج له صفحة فيها السعر والحجم والمواصفات.</p>
 </section><!--/ABOUT-->
+<section id="policy" style="display:none"><h2 id="policyH"></h2><p id="policyP" style="max-width:720px;margin:0 auto;white-space:pre-line;text-align:center"></p></section>
 <!--GUIDES--><section id="guides"><h2>أدلة الشراء</h2><ul style="max-width:720px;margin:0 auto;padding-right:20px"><li><a href="guide/honey.html">كيف تختار العسل الطبيعي: 6 نقاط قبل الشراء</a></li><li><a href="guide/argan-oil.html">زيت الأركان: الفرق بين الغذائي والتجميلي وكيف تقرأ الملصق</a></li><li><a href="guide/black-seed-oil.html">كيف تشتري زيت حبة البركة وتخزنه</a></li><li><a href="guide/buy-online-algeria.html">كيف تطلب من متجر إلكتروني في الجزائر بأمان</a></li></ul></section><!--/GUIDES-->
 
 <section>
@@ -268,7 +270,7 @@ function applyContact(){
   if(so.lastChild)so.removeChild(so.lastChild);
 }
 applyContact();
-function setLabels(){$("coupon").placeholder=T("coupon");$("couponBtn").textContent=T("couponApply");$("discLbl").textContent=T("discount");$("mDiscLbl").textContent=T("discount")}
+function setLabels(){setSearchUi();renderTexts();$("coupon").placeholder=T("coupon");$("couponBtn").textContent=T("couponApply");$("discLbl").textContent=T("discount");$("mDiscLbl").textContent=T("discount")}
 setLabels();
 
 function fillWilayas(){
@@ -292,10 +294,25 @@ function renderFilters(){
   $("filters").innerHTML="";
   [["__all",T("all")],...cats.map(c=>[c,c])].forEach(([k,label])=>{const b=document.createElement("button");b.textContent=label;if(k===cat)b.className="on";b.onclick=()=>{cat=k;renderFilters();renderGrid()};$("filters").appendChild(b)});
 }
+const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه");
+const sortPrice=p=>(p.variants&&p.variants.length)?priceFrom(p):p.price;
+function renderTexts(){
+  const ap=document.querySelector("#about p"),at=LANG==="fr"?CONFIG.aboutFr:CONFIG.about;if(ap&&at)ap.textContent=at;
+  const pt=LANG==="fr"?CONFIG.policyFr:CONFIG.policy;$("policy").style.display=pt?"":"none";if(pt){$("policyH").textContent=T("policyH");$("policyP").textContent=pt}
+}
+function setSearchUi(){
+  $("srch").style.display=PRODUCTS.length>=5?"grid":"none";$("q").placeholder=T("search");
+  const o=$("sort").options;o[0].textContent=T("sortDef");o[1].textContent=T("sortLow");o[2].textContent=T("sortHigh");
+}
+$("q").oninput=()=>renderGrid();$("sort").onchange=()=>renderGrid();
 function renderGrid(){
   $("grid").innerHTML="";
+  const qn=norm($("q").value.trim()),so=$("sort").value;
+  let list=PRODUCTS.filter(p=>(cat==="__all"||pc(p)===cat)&&(!qn||norm(pn(p)+" "+pd(p)+" "+pc(p)+" "+p.name).includes(qn)));
+  if(so)list=[...list].sort((a,b)=>so==="low"?sortPrice(a)-sortPrice(b):sortPrice(b)-sortPrice(a));
+  if(!list.length){const e=document.createElement("p");e.style.cssText="grid-column:1/-1;text-align:center;color:#777";e.textContent=T("noRes");$("grid").appendChild(e);return}
   const base=LANG==="fr"?"../p/":"p/";
-  PRODUCTS.filter(p=>cat==="__all"||pc(p)===cat).forEach(p=>{
+  list.forEach(p=>{
     const d=document.createElement("div");d.className="p";
     d.innerHTML=`<a class="pic" href="p/${p.slug}.html">${p.e}</a><div class="pb"><h3></h3><small></small><div class="price">${p.variants&&p.variants.length?(LANG==="fr"?"À partir de ":"من ")+money(priceFrom(p)):money(p.price)}${!(p.variants&&p.variants.length)&&p.old?`<span class="old">${money(p.old)}</span>`:""}</div><button class="add"></button></div>`;
     d.querySelector(".pic").href="p/"+p.slug+".html";
@@ -529,7 +546,7 @@ $("form").onsubmit=async e=>{
 };
 
 renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
-loadRemote().then(ok=>{REMOTE_DONE=true;applyContact();if(!ok){cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));update();return}cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id)&&(!getVar(P(i.id),i.v)===!i.v)&&!((P(i.id).variants||[]).length&&!i.v)).map(i=>({id:i.id,...(i.v?{v:i.v}:{}),q:Math.min(i.q,Math.max(1,unit(i).max))}));renderFilters();renderGrid();update()});
+loadRemote().then(ok=>{REMOTE_DONE=true;applyContact();setSearchUi();renderTexts();if(!ok){cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));update();return}cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id)&&(!getVar(P(i.id),i.v)===!i.v)&&!((P(i.id).variants||[]).length&&!i.v)).map(i=>({id:i.id,...(i.v?{v:i.v}:{}),q:Math.min(i.q,Math.max(1,unit(i).max))}));renderFilters();renderGrid();update()});
 </script>
 </body>
 </html>

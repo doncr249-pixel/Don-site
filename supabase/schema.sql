@@ -1165,3 +1165,60 @@ begin
 end $$;
 revoke all on function public.create_order(text,text,text,text,text,jsonb,text,text,text) from public;
 grant execute on function public.create_order(text,text,text,text,text,jsonb,text,text,text) to anon, authenticated, service_role;
+
+-- ============ v10: صور متعددة، تقييم بصورة، كوبون شكر بعد الاستلام ============
+alter table public.products add column if not exists images jsonb not null default '[]'::jsonb;
+do $$ begin alter table public.products add constraint products_images_chk check (jsonb_typeof(images) = 'array' and jsonb_array_length(images) <= 6); exception when duplicate_object then null; end $$;
+
+alter table public.reviews add column if not exists photo text;
+do $$ begin alter table public.reviews add constraint reviews_photo_chk check (photo is null or (length(photo) <= 200000 and photo ~ '^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]+$')); exception when duplicate_object then null; end $$;
+
+-- نسخة جديدة باسم مستقل (بلا حذف الدالة القديمة)
+create or replace function public.submit_review_photo(p_order bigint, p_phone text, p_product bigint, p_rating int, p_body text, p_photo text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare o public.orders%rowtype; ip text := coalesce(public.client_ip(), '?'); n int;
+begin
+  select count(*) into n from public.rate_events where kind = 'review' and key = ip and ts > now() - interval '1 hour';
+  if n >= 10 then raise exception 'حاول لاحقا'; end if;
+  insert into public.rate_events(kind, key) values ('review', ip);
+  select * into o from public.orders where id = p_order and phone = p_phone and status = 'delivered';
+  if not found then raise exception 'لا يمكن التقييم إلا بعد استلام الطلب'; end if;
+  if not exists (select 1 from jsonb_array_elements(o.items) x where (x->>'id')::bigint = p_product) then
+    raise exception 'هذا المنتج ليس في الطلب'; end if;
+  if p_rating not between 1 and 5 then raise exception 'التقييم غير صالح'; end if;
+  if exists (select 1 from public.reviews where order_id = p_order and product_id = p_product) then
+    raise exception 'قيّمت هذا المنتج من قبل'; end if;
+  if p_photo is not null and (length(p_photo) > 200000 or p_photo !~ '^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]+$') then
+    raise exception 'الصورة غير صالحة أو كبيرة'; end if;
+  insert into public.reviews(product_id, order_id, name, rating, body, photo)
+  values (p_product, p_order, left(split_part(trim(o.name), ' ', 1), 30), p_rating, left(coalesce(p_body,''), 500), nullif(p_photo, ''));
+end $$;
+revoke all on function public.submit_review_photo(bigint,text,bigint,int,text,text) from public;
+grant execute on function public.submit_review_photo(bigint,text,bigint,int,text,text) to anon, authenticated;
+
+-- كوبون شكر تلقائي عند تسليم الطلب (post_coupon_pct > 0) يُرسل عبر واتساب إذا كان القالب wa_tpl_coupon مضبوطا
+create or replace function public.thank_coupon() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare pct int; code text; tpl text; en text;
+begin
+  if new.status = 'delivered' and old.status is distinct from 'delivered' then
+    select coalesce(nullif((select value from public.settings where key = 'post_coupon_pct'), '')::int, 0) into pct;
+    if pct between 1 and 50 then
+      code := 'THX' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+      insert into public.coupons(code, kind, value, min_total, max_uses, used, active, expires_at)
+      values (code, 'percent', pct, 0, 1, 0, true, now() + interval '30 days');
+      select value into en from public.settings where key = 'wa_enabled';
+      select value into tpl from public.settings where key = 'wa_tpl_coupon';
+      if en = '1' and coalesce(tpl,'') <> '' then
+        perform public.wa_send(new.phone, tpl, array[coalesce(split_part(new.name,' ',1),''), code, pct::text]);
+      else
+        perform public.tg_send('🎁 كوبون شكر ' || code || ' (' || pct || '%) للزبون ' || new.phone || ' — أرسله له يدويا');
+      end if;
+    end if;
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+revoke all on function public.thank_coupon() from public, anon, authenticated;
+drop trigger if exists trg_thank_coupon on public.orders;
+create trigger trg_thank_coupon after update of status on public.orders for each row execute function public.thank_coupon();

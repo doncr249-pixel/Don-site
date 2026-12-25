@@ -124,3 +124,32 @@ begin
   assert not has_function_privilege('anon','public.log_error_internal(text,text)','execute'), 'internal logger not public';
   raise notice 'DB V9 OK';
 end $$;
+
+-- ===== v10: صور متعددة، تقييم بصورة، كوبون شكر =====
+do $$
+declare oid bigint; ok boolean; c int; ph text := 'data:image/webp;base64,UklGRg==';
+begin
+  update public.products set images = '["https://x/a.webp","https://x/b.webp"]' where id = 2;
+  ok := false; begin update public.products set images = '[1,2,3,4,5,6,7]' where id = 2; exception when check_violation then ok := true; end;
+  assert ok, 'max 6 images enforced';
+  select id into oid from public.orders where phone = '0555000001' order by id limit 1;
+  update public.orders set status = 'delivered' where id = oid;
+  set local role anon;
+  perform public.submit_review_photo(oid, '0555000001', 1, 5, 'ممتاز', ph);
+  reset role;
+  assert (select r.photo from public.reviews r where r.order_id = oid) = ph, 'review photo stored';
+  ok := false; begin set local role anon; perform public.submit_review_photo(oid, '0555000001', 1, 4, 'x', 'data:text/html;base64,PHNjcmlwdD4='); exception when others then ok := true; end; reset role;
+  assert ok, 'non-image data URL rejected';
+  -- كوبون شكر
+  select count(*) into c from public.coupons where code like 'THX%';
+  assert c = 0, 'no thank coupon when disabled';
+  insert into public.settings values ('post_coupon_pct','10'),('wa_tpl_coupon','thanks_coupon') on conflict (key) do update set value = excluded.value;
+  select id into oid from public.orders where phone = '0555100001' limit 1;
+  delete from public.netlog;
+  update public.orders set status = 'delivered' where id = oid;
+  select count(*) into c from public.coupons where code like 'THX%' and value = 10 and max_uses = 1;
+  assert c = 1, 'thank coupon created once';
+  assert (select count(*) from public.netlog where body#>>'{template,name}' = 'thanks_coupon') = 1, 'coupon sent over whatsapp';
+  update public.orders set status = 'shipped' where id = oid; update public.orders set status = 'delivered' where id = oid;
+  raise notice 'DB V10 OK';
+end $$;

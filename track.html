@@ -38,6 +38,14 @@ const FR=LANG==="fr";
 const S=FR?{h:"📦 Suivre ma commande",l1:"Numéro de commande",l2:"Téléphone",go:"Suivre",nf:"Commande introuvable. Vérifiez le numéro et le téléphone.",off:"Suivi indisponible pour le moment.",rl:"Trop de tentatives. Réessayez dans une heure.",paid:"✅ Paiement reçu. Merci !",unpaid:"Le paiement n’a pas abouti. Contactez-nous.",payst:{true:"Payé",false:"Paiement en attente"},rv:"Votre avis",rvSend:"Envoyer",rvDone:"Merci ! Votre avis sera publié après vérification.",rvPh:"Votre avis (facultatif)",st:{new:"Reçue",confirmed:"Confirmée",shipped:"Expédiée",delivered:"Livrée",cancelled:"Annulée",returned:"Retournée"},tr:"Code de suivi",tot:"Total",dl:{home:"Livraison à domicile",desk:"Livraison au bureau"}}
 :{h:"📦 تتبع طلبي",l1:"رقم الطلب",l2:"رقم الهاتف",go:"تتبع",nf:"الطلب غير موجود. تأكد من الرقم والهاتف.",off:"التتبع غير متاح حاليا.",rl:"محاولات كثيرة. حاول بعد ساعة.",paid:"✅ تم استلام الدفع. شكرا!",unpaid:"لم تكتمل عملية الدفع. تواصل معنا.",payst:{true:"مدفوع",false:"الدفع في الانتظار"},rv:"قيّم منتجاتك",rvSend:"إرسال",rvDone:"شكرا! سيظهر رأيك بعد المراجعة.",rvPh:"رأيك (اختياري)",st:{new:"تم استلام الطلب",confirmed:"تم التأكيد",shipped:"في الطريق",delivered:"تم التسليم",cancelled:"ملغى",returned:"مرتجع"},tr:"رقم التتبع",tot:"الإجمالي",dl:{home:"توصيل للمنزل",desk:"توصيل للمكتب"}};
 const $=i=>document.getElementById(i);
+/* ضغط صورة التقييم في المتصفح: أقصى 800px وWebP، ≤ 150KB تقريبا */
+async function photoData(file){
+  if(!/^image\//.test(file.type))throw new Error("image only");
+  const bmp=await createImageBitmap(file);const k=Math.min(1,800/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas");c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+  for(const q of [0.7,0.55,0.4,0.3]){const u=c.toDataURL("image/webp",q);if(/^data:image\/webp;base64,/.test(u)&&u.length<=150000)return u}
+  const j=c.toDataURL("image/jpeg",0.4);if(j.length<=190000)return j;throw new Error(FR?"Image trop lourde":"الصورة كبيرة")
+}
 $("h").textContent=S.h;$("l1").textContent=S.l1;$("l2").textContent=S.l2;$("go").textContent=S.go;
 const qs=new URLSearchParams(location.search);
 if(qs.get("o"))$("oid").value=qs.get("o").replace(/\D/g,"");
@@ -68,13 +76,20 @@ $("f").onsubmit=async e=>{
         const sel=document.createElement("select");[5,4,3,2,1].forEach(n=>{const o=document.createElement("option");o.value=n;o.textContent="★".repeat(n);sel.append(o)});
         const ta=document.createElement("textarea");ta.rows=2;ta.maxLength=500;ta.placeholder=S.rvPh;
         const b=document.createElement("button");b.type="button";b.textContent=S.rvSend;
-        b.onclick=async()=>{try{await SB.rpc("submit_review",{p_order:r.id,p_phone:$("ph").value.trim(),p_product:i.id,p_rating:parseInt(sel.value,10),p_body:ta.value.trim()});row.textContent=S.rvDone}catch(e){alert(e.message)}};
-        row.append(nm,sel,ta,b);box.append(row);
+        const fl=document.createElement("input");fl.type="file";fl.accept="image/*";fl.title=T("rvPhoto");fl.style.cssText="display:block;margin:6px 0;font-size:.8rem";
+        const lab=document.createElement("small");lab.textContent=T("rvPhoto");
+        b.onclick=async()=>{try{
+          let photo=null;if(fl.files[0])photo=await photoData(fl.files[0]);
+          if(photo)await SB.rpc("submit_review_photo",{p_order:r.id,p_phone:$("ph").value.trim(),p_product:i.id,p_rating:parseInt(sel.value,10),p_body:ta.value.trim(),p_photo:photo});
+          else await SB.rpc("submit_review",{p_order:r.id,p_phone:$("ph").value.trim(),p_product:i.id,p_rating:parseInt(sel.value,10),p_body:ta.value.trim()});
+          row.textContent=S.rvDone}catch(e){alert(e.message)}};
+        row.append(nm,sel,ta,lab,fl,b);box.append(row);
       });
       res.append(box);
     }
   }
-  if(r.tracking_code){const t=document.createElement("div");t.textContent=S.tr+": "+r.tracking_code;t.style.marginTop="6px";res.append(t)}
+  if(r.tracking_code){const t=document.createElement("div");t.textContent=S.tr+": "+r.tracking_code;t.style.marginTop="6px";res.append(t);
+    SB.get("settings?key=eq.courier_track_url&select=value").then(x=>{const u=x&&x[0]&&x[0].value;if(u&&/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(u)){const a=document.createElement("a");a.href=u.replace("{code}",encodeURIComponent(r.tracking_code));a.target="_blank";a.rel="noopener";a.textContent=" ↗ "+T("trackLink");t.append(a)}}).catch(()=>{})}
 };
 </script>
 </body>

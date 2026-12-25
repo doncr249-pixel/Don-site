@@ -64,12 +64,12 @@ function show(p){
   if(p.inStock===false){b.disabled=true;b.textContent=T("soldOut");b.style.opacity=".5"}
   else b.onclick=()=>{if(!addToStoredCart(PID))return;
     track("AddToCart",{value:(getVar(p,SELV)||p).price,currency:"DZD",content_ids:[String(PID)],content_type:"product"});location.href=HOME+"#cart"};
-  initVariants(p);
+  initVariants(p);initGallery(p);
   $("wa").textContent=TX.wa;$("wa").href="https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(T("waHello")+nm+" ("+ds+")");
   $("share").textContent=TX.share;if(typeof initShare==="function")initShare();
   $("box").style.display="";
   track("ViewContent",{value:p.price,currency:"DZD",content_ids:[String(PID)],content_type:"product",content_name:p.name});
-  loadReviews(PID).then(rs=>{if(!rs.length)return;$("rvh").textContent=T("reviews")+" ("+(rs.reduce((a,r)=>a+r.rating,0)/rs.length).toFixed(1)+"/5)";const box=$("rv");rs.forEach(r=>{const d=document.createElement("div");d.style.cssText="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px";const s=document.createElement("b");s.textContent="★".repeat(r.rating)+"☆".repeat(5-r.rating);const n=document.createElement("span");n.textContent=" "+r.name;const t=document.createElement("p");t.textContent=r.comment||"";d.append(s,n,t);box.append(d)});$("rvs").style.display=""}).catch(()=>{});
+  loadReviews(PID).then(rs=>{if(!rs.length)return;$("rvh").textContent=T("reviews")+" ("+(rs.reduce((a,r)=>a+r.rating,0)/rs.length).toFixed(1)+"/5)";const box=$("rv");rs.forEach(r=>{const d=document.createElement("div");d.style.cssText="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px";const s=document.createElement("b");s.textContent="★".repeat(r.rating)+"☆".repeat(5-r.rating);const n=document.createElement("span");n.textContent=" "+r.name;const t=document.createElement("p");t.textContent=r.body||"";d.append(s,n,t);if(r.photo&&/^data:image\/(webp|jpeg);base64,/.test(r.photo)){const im=document.createElement("img");im.src=r.photo;im.alt="";im.loading="lazy";im.style.cssText="max-width:120px;max-height:120px;border-radius:8px;display:block;margin-top:6px";d.append(im)}box.append(d)});$("rvs").style.display=""}).catch(()=>{});
 }
 function missing(){$("nfT").textContent=TX.nf;$("nfA").textContent=TX.back;$("nf").style.display=""}
 ["logo","crH","nfA"].forEach(i=>$(i).href=HOME);document.querySelector(".cart").href=HOME+"#cart";$("cartLbl").textContent=TX.cart;$("crH").textContent=TX.home;$("brand").textContent=(FRL?CONFIG.brandFr:CONFIG.brand)||"";
