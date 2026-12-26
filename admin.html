@@ -624,6 +624,27 @@ async function loadSettings(){
     h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{try{
       const u=cUrl.value.trim();if(u&&!/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(u))return msg("رابط التتبع لازم يبدأ بـ https:// ويحتوي {code}",true);
       await putSet({about_text:abAr.value.trim(),about_text_fr:abFr.value.trim(),policy_text:poAr.value.trim(),policy_text_fr:poFr.value.trim(),courier_track_url:u,post_coupon_pct:String(Math.max(0,Math.min(50,Math.round(Number(pcp.value)||0)))),wa_tpl_coupon:pcT.value.trim()});msg("تم الحفظ")}catch(e){msg(e.message,true)}}},"حفظ"));
+  // اختبار A/B للأسعار
+  const abOn=h("input",{type:"checkbox",style:"width:auto"});abOn.checked=cur.ab_on==="1";
+  const abD=h("input",{type:"number",min:"-30",max:"30",value:cur.ab_delta??"-10"});
+  const abRes=h("div",{style:"margin-top:8px"});
+  const z=(a,b)=>{const p1=a.orders/Math.max(1,a.views),p2=b.orders/Math.max(1,b.views),p=(a.orders+b.orders)/Math.max(1,a.views+b.views),se=Math.sqrt(p*(1-p)*(1/Math.max(1,a.views)+1/Math.max(1,b.views)));return se?(p2-p1)/se:0};
+  async function abShow(){try{
+    const r=await api("rpc/ab_report",{method:"POST",body:"{}"});const rate=x=>x.views?(100*x.orders/x.views).toFixed(1)+"%":"—",rpv=x=>x.views?fmt(Math.round(x.revenue/x.views)):"—";
+    const row=(n,x)=>h("tr",{},h("td",{},n),h("td",{},x.views),h("td",{},x.orders),h("td",{},rate(x)),h("td",{},fmt(x.revenue)),h("td",{},rpv(x)));
+    const zz=z(r.a,r.b),enough=r.a.views>=200&&r.b.views>=200;
+    abRes.replaceChildren(h("div",{class:"muted"},"منذ "+new Date(r.since).toLocaleDateString("fr-DZ")+(r.on?" — الاختبار شغّال":" — الاختبار متوقف")),
+      h("table",{style:"width:100%;border-collapse:collapse;margin-top:4px"},h("tr",{},h("th",{},""),h("th",{},"زوار"),h("th",{},"طلبات"),h("th",{},"تحويل"),h("th",{},"مداخيل"),h("th",{},"لكل زائر")),row("A (السعر الحالي)",r.a),row("B ("+(r.delta>0?"+":"")+r.delta+"%)",r.b)),
+      h("div",{style:"margin-top:6px;font-weight:bold"},!enough?"⏳ العيّنة صغيرة (نحتاج 200 زائر على الأقل لكل جهة). استمر.":Math.abs(zz)>=1.96?(zz>0?"✅ B يحوّل أفضل بدلالة إحصائية.":"✅ A يحوّل أفضل بدلالة إحصائية."):"⚖️ لا فرق مؤكد في التحويل بعد. قارن «لكل زائر» قبل القرار."));
+  }catch(e){abRes.textContent=e.message}}
+  const abc=h("div",{class:"card"},h("b",{},"🧪 اختبار A/B للأسعار"),
+    h("div",{class:"muted",style:"margin:4px 0"},"نصف الزوار يرون أسعارا معدّلة بنسبة معيّنة على كل المنتجات، والخادم يحسب السعر الفعلي عند الطلب. جرّب -10 (أرخص) أو +10 (أغلى) واترك الاختبار أسبوعين على الأقل. السعر يقرّب لأقرب 10 دج."),
+    h("label",{class:"muted",style:"display:block"},abOn," تفعيل الاختبار"),h("label",{class:"muted"},"نسبة التعديل لجهة B % (من -30 إلى 30)"),abD,
+    h("div",{class:"row",style:"margin-top:8px"},
+      h("button",{class:"b",onclick:async()=>{try{const d=Math.max(-30,Math.min(30,Math.round(Number(abD.value)||0)));if(abOn.checked&&!d)return msg("اختر نسبة غير صفر",true);
+        const was=cur.ab_on==="1";await putSet({ab_on:abOn.checked?"1":"0",ab_delta:String(d)});if(abOn.checked&&!was)await api("rpc/ab_reset",{method:"POST",body:"{}"});cur.ab_on=abOn.checked?"1":"0";cur.ab_delta=String(d);msg("تم الحفظ");abShow()}catch(e){msg(e.message,true)}}},"حفظ"),
+      h("button",{class:"b g",onclick:async()=>{if(!confirm("تصفير نتائج الاختبار والبدء من جديد؟"))return;try{await api("rpc/ab_reset",{method:"POST",body:"{}"});abShow()}catch(e){msg(e.message,true)}}},"تصفير النتائج")),abRes);
+  abShow();
   // نمو: إحالة، إرجاع، مخزون، تقرير أسبوعي، أسئلة شائعة
   const nu=(k,d,mn,mx)=>h("input",{type:"number",min:String(mn),max:String(mx),value:cur[k]??d});
   const rf=nu("ref_friend_pct","0",0,50),rr=nu("ref_reward_pct","0",0,50),rd=nu("return_days","7",0,60),ls=nu("low_stock","5",0,1000);
@@ -719,7 +740,7 @@ async function loadSettings(){
   const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
   ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
-  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,grow,prot,wa,errs,bk,adm,conn);
+  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,abc,grow,prot,wa,errs,bk,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

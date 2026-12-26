@@ -58,7 +58,7 @@ function show(p){
   $("crN").textContent=nm;
   const pr=$("pr");pr.textContent=money(p.price);if(p.old){const o=document.createElement("span");o.className="old";o.textContent=money(p.old);pr.append(o)}
   const pic=$("pic");pic.setAttribute("aria-label",nm);
-  if(p.img){const im=document.createElement("img");im.src=p.img;im.alt=nm;im.style.cssText="width:100%;height:100%;object-fit:cover";pic.append(im)}else pic.textContent=p.e;
+  if(p.img){const im=document.createElement("img");im.src=p.img;im.alt=nm;im.decoding="async";im.setAttribute("fetchpriority","high");im.style.cssText="width:100%;height:100%;object-fit:cover";pic.append(im)}else pic.textContent=p.e;
   TX.pts.forEach(t=>{const li=document.createElement("li");li.textContent=t;$("pts").append(li)});
   const b=$("add");b.textContent=TX.add;
   if(p.inStock===false){b.disabled=true;b.textContent=T("soldOut");b.style.opacity=".5"}

@@ -242,6 +242,25 @@ let _errN=0;
 function logErr(src,msg){try{if(_errN>=3||!SB.on())return;_errN++;SB.rpc("log_error",{p_src:String(src).slice(0,20),p_msg:String(msg).slice(0,300)}).catch(()=>{})}catch(e){}}
 addEventListener("error",e=>{if(e&&e.filename&&e.filename.indexOf(location.origin)===0)logErr("js",(e.message||"")+" @"+(e.filename||"").split("/").pop()+":"+e.lineno)});
 addEventListener("unhandledrejection",e=>{const m=e&&e.reason&&(e.reason.message||String(e.reason))||"";if(m&&!/Failed to fetch|NetworkError|Load failed|aborted/i.test(m))logErr("promise",m)});
+/* ====== اختبار A/B للأسعار: نصف الزوار يرون السعر المعدّل؛ الخادم هو من يحسب السعر الفعلي ====== */
+try{const o=window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url;if(o&&/^https:\/\/[^\s\/]+$/.test(o)&&!document.querySelector("link[rel=preconnect]")){const l=document.createElement("link");l.rel="preconnect";l.href=o;l.crossOrigin="";document.head.appendChild(l)}}catch(e){}
+const AB={on:false,v:"a",d:0};
+const abTag=()=>AB.on&&AB.v==="b"?"b":undefined;
+function abInit(sets){
+  try{
+    const m={};(sets||[]).forEach(r=>{if(r.key==="ab_on"||r.key==="ab_delta")m[r.key]=r.value});
+    const d=Math.max(-30,Math.min(30,parseInt(m.ab_delta,10)||0));
+    if(m.ab_on!=="1"||!d||window.IS_ADMIN||window.NO_TRACK)return;
+    let v=null;try{v=localStorage.getItem("ab_v")}catch(e){}
+    if(v!=="a"&&v!=="b"){v=Math.random()<.5?"a":"b";try{localStorage.setItem("ab_v",v)}catch(e){}}
+    AB.on=true;AB.v=v;AB.d=d;
+    if(v==="b"){const adj=n=>Math.max(10,Math.round(n*(100+d)/1000)*10);
+      PRODUCTS.forEach(p=>{p.price=adj(p.price);if(p.old)p.old=adj(p.old);(p.variants||[]).forEach(x=>{x.price=adj(x.price);if(x.old)x.old=adj(x.old)})})}
+    const k="ab_seen_"+new Date().toISOString().slice(0,10);
+    let seen=false;try{seen=!!localStorage.getItem(k);if(!seen)localStorage.setItem(k,"1")}catch(e){}
+    if(!seen)SB.rpc("ab_view",{p_variant:v}).catch(()=>{});
+  }catch(e){}
+}
 async function _load(){
   if(!SB.on()){initTracking();return false}
   try{
@@ -251,7 +270,7 @@ async function _load(){
     if(Array.isArray(prods)&&prods.length){
       PRODUCTS=prods.map(r=>({imgs:(Array.isArray(r.images)?r.images:[]).filter(u=>typeof u==="string"&&/^https:\/\//.test(u)).slice(0,6),id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",stock:r.stock==null?null:r.stock,nameFr:r.name_fr||"",descFr:r.descr_fr||"",catFr:r.cat_fr||"",inStock:r.in_stock!==false&&(r.stock==null||r.stock>0)||(Array.isArray(r.variants)&&r.variants.length>0&&r.in_stock!==false),variants:cleanVariants(r.variants),vLabel:r.variant_label||"",vLabelFr:r.variant_label_fr||""}));
     }
-    applySettings(sets);
+    applySettings(sets);abInit(sets);
     return true;
   }catch(e){return false}
   finally{initTracking()}
@@ -274,7 +293,7 @@ function initGallery(p){
   let row=document.getElementById("thumbs");
   if(!row){row=document.createElement("div");row.id="thumbs";row.style.cssText="display:flex;gap:6px;margin:8px 0;overflow-x:auto";pic.after(row)}
   row.replaceChildren();
-  all.forEach((u,i)=>{const t=document.createElement("img");t.src=u;t.alt="";t.loading="lazy";t.width=56;t.height=56;
+  all.forEach((u,i)=>{const t=document.createElement("img");t.src=thumb(u);t.onerror=()=>{t.onerror=null;t.src=u};t.alt="";t.loading="lazy";t.decoding="async";t.width=56;t.height=56;
     t.style.cssText="width:56px;height:56px;object-fit:cover;border-radius:8px;cursor:pointer;border:2px solid "+(i?"transparent":"var(--main)");
     t.onclick=()=>{let im=pic.querySelector("img");if(!im){pic.textContent="";im=document.createElement("img");im.style.cssText="width:100%;height:100%;object-fit:cover";pic.append(im)}
       im.src=u;[...row.children].forEach(c=>c.style.borderColor="transparent");t.style.borderColor="var(--main)"};row.append(t)});

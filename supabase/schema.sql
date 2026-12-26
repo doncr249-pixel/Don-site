@@ -1472,3 +1472,186 @@ end $$;
 revoke all on function public.referral_reward() from public, anon, authenticated;
 drop trigger if exists trg_referral_reward on public.orders;
 create trigger trg_referral_reward after update of status on public.orders for each row execute function public.referral_reward();
+
+-- =====================================================================
+-- v12: اختبار A/B للأسعار (نسبة موحّدة على كل المتجر)
+-- ab_on=1 و ab_delta (-30..30): نصف الزوار يرون السعر المعدّل، والخادم هو من يحسبه
+-- =====================================================================
+create table if not exists public.ab_views (
+  day date not null default current_date,
+  variant text not null check (variant in ('a','b')),
+  n integer not null default 0,
+  primary key (day, variant)
+);
+alter table public.ab_views enable row level security;
+revoke all on public.ab_views from anon, authenticated;
+
+create or replace function public.ab_view(p_variant text) returns void
+language plpgsql security definer set search_path = public as $$
+declare ip text := coalesce(public.client_ip(), '?'); n int;
+begin
+  if p_variant not in ('a','b') then return; end if;
+  if coalesce((select value from public.settings where key='ab_on'),'') <> '1' then return; end if;
+  select count(*) into n from public.rate_events where kind = 'ab_view' and key = ip and ts > now() - interval '1 hour';
+  if n >= 30 then return; end if;
+  insert into public.rate_events(kind, key) values ('ab_view', ip);
+  insert into public.ab_views(day, variant, n) values (current_date, p_variant, 1)
+    on conflict (day, variant) do update set n = public.ab_views.n + 1;
+end $$;
+revoke all on function public.ab_view(text) from public;
+grant execute on function public.ab_view(text) to anon, authenticated;
+
+create or replace function public.ab_report() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare since timestamptz := coalesce(nullif((select value from public.settings where key='ab_since'),'')::timestamptz, now());
+begin
+  if not public.is_admin() then raise exception 'غير مصرح'; end if;
+  return jsonb_build_object('since', since,
+    'on', coalesce((select value from public.settings where key='ab_on'),'') = '1',
+    'delta', coalesce(nullif((select value from public.settings where key='ab_delta'),'')::int, 0),
+    'a', jsonb_build_object(
+      'views', coalesce((select sum(n) from public.ab_views where variant='a' and day >= since::date),0),
+      'orders', (select count(*) from public.orders o where o.created_at >= since and o.status not in ('cancelled','returned') and not exists (select 1 from jsonb_array_elements(o.items) x where x->>'ab' = 'b')),
+      'revenue', coalesce((select sum(o.total) from public.orders o where o.created_at >= since and o.status not in ('cancelled','returned') and not exists (select 1 from jsonb_array_elements(o.items) x where x->>'ab' = 'b')),0)),
+    'b', jsonb_build_object(
+      'views', coalesce((select sum(n) from public.ab_views where variant='b' and day >= since::date),0),
+      'orders', (select count(*) from public.orders o where o.created_at >= since and o.status not in ('cancelled','returned') and exists (select 1 from jsonb_array_elements(o.items) x where x->>'ab' = 'b')),
+      'revenue', coalesce((select sum(o.total) from public.orders o where o.created_at >= since and o.status not in ('cancelled','returned') and exists (select 1 from jsonb_array_elements(o.items) x where x->>'ab' = 'b')),0)));
+end $$;
+revoke all on function public.ab_report() from public, anon;
+grant execute on function public.ab_report() to authenticated;
+
+create or replace function public.ab_reset() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'للمالك فقط'; end if;
+  delete from public.ab_views;
+  insert into public.settings(key, value) values ('ab_since', now()::text) on conflict (key) do update set value = excluded.value;
+end $$;
+revoke all on function public.ab_reset() from public, anon;
+grant execute on function public.ab_reset() to authenticated;
+
+-- create_order بعد دعم A/B (التوقيع نفسه)
+create or replace function public.create_order(
+  p_name text, p_phone text, p_wilaya text, p_address text,
+  p_payment text, p_items jsonb, p_delivery text default 'home',
+  p_coupon text default null, p_ip text default null
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  it jsonb; pr public.products%rowtype; rate public.shipping_rates%rowtype; cp public.coupons%rowtype;
+  q int; sub int := 0; disc int := 0; ship int; fee int; free_from int;
+  max_day int; max_hour int; max_ip int; cnt int; wil int; vr jsonb; unit int;
+  b public.bundles%rowtype; bd int; best int := 0; best_name text; cd int := 0; esub int; eq int; sets int; sumu int; qq int; mn int; pid bigint;
+  abon boolean := false; abd int := 0; abf boolean := false;
+  lines jsonb := '[]'::jsonb; oid bigint; caller_ip text; svc boolean := coalesce(auth.role(),'') = 'service_role';
+begin
+  if not svc and coalesce((select value from public.settings where key = 'turnstile_site_key'), '') <> '' then
+    raise exception 'التحقق الأمني مطلوب. حدّث الصفحة وحاول من جديد'; end if;
+  caller_ip := case when svc then p_ip else public.client_ip() end;
+
+  if length(trim(coalesce(p_name,''))) < 2 or length(p_name) > 100 then raise exception 'الاسم غير صالح'; end if;
+  if coalesce(p_phone,'') !~ '^0[5-7][0-9]{8}$' then raise exception 'رقم الهاتف غير صالح'; end if;
+  if length(trim(coalesce(p_wilaya,''))) < 1 or length(p_wilaya) > 60 then raise exception 'الولاية غير صالحة'; end if;
+  if length(trim(coalesce(p_address,''))) < 3 or length(p_address) > 300 then raise exception 'العنوان غير صالح'; end if;
+  if coalesce(p_payment,'') not in ('cod','online') then raise exception 'طريقة الدفع غير صالحة'; end if;
+  if coalesce(p_delivery,'') not in ('home','desk') then raise exception 'طريقة التوصيل غير صالحة'; end if;
+  if jsonb_typeof(p_items) <> 'array' or not (jsonb_array_length(p_items) between 1 and 30) then
+    raise exception 'السلة فارغة'; end if;
+
+  if exists (select 1 from public.blocked_phones where phone = p_phone) then
+    raise exception 'تعذر تسجيل الطلب. تواصل معنا عبر واتساب'; end if;
+  if public.otp_enabled() and not exists (select 1 from public.otp_codes where phone = p_phone and verified_until > now()) then
+    raise exception 'أكّد رقم هاتفك برمز واتساب أولا'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_day'), 3) into max_day;
+  select count(*) into cnt from public.orders
+    where phone = p_phone and created_at > now() - interval '24 hours' and status <> 'cancelled';
+  if cnt >= max_day then raise exception 'وصلت الحد الأقصى من الطلبات اليوم. تواصل معنا عبر واتساب'; end if;
+  select coalesce((select value::int from public.settings where key = 'max_orders_per_hour'), 100) into max_hour;
+  select count(*) into cnt from public.orders where created_at > now() - interval '1 hour';
+  if cnt >= max_hour then raise exception 'الموقع مشغول حاليا. حاول بعد قليل أو تواصل معنا عبر واتساب'; end if;
+  if caller_ip is not null then
+    select coalesce((select value::int from public.settings where key = 'max_orders_per_ip_hour'), 10) into max_ip;
+    select count(*) into cnt from public.orders
+      where ip = caller_ip and created_at > now() - interval '1 hour' and status <> 'cancelled';
+    if cnt >= max_ip then raise exception 'عدد كبير من الطلبات من نفس الاتصال. حاول لاحقا أو تواصل معنا عبر واتساب'; end if;
+  end if;
+
+  begin wil := split_part(p_wilaya, ' - ', 1)::int; exception when others then wil := null; end;
+  if wil is null or wil not between 1 and 58 then raise exception 'الولاية غير صالحة'; end if;
+
+  abon := coalesce((select value from public.settings where key = 'ab_on'), '') = '1';
+  abd := greatest(-30, least(30, coalesce(nullif((select value from public.settings where key = 'ab_delta'), '')::int, 0)));
+  for it in select value from jsonb_array_elements(p_items) loop
+    select * into pr from public.products where id = (it->>'id')::bigint and active for update;
+    if not found then raise exception 'منتج غير متوفر'; end if;
+    if not pr.in_stock then raise exception 'نفذت الكمية: %', pr.name; end if;
+    q := greatest(1, least(20, coalesce((it->>'q')::int, 1)));
+    vr := null; unit := pr.price;
+    if jsonb_array_length(pr.variants) > 0 then
+      select v into vr from jsonb_array_elements(pr.variants) v where v->>'id' = it->>'v';
+      if vr is null then raise exception 'اختر خيار المنتج: %', pr.name; end if;
+      if coalesce((vr->>'in')::boolean, true) is false then raise exception 'نفذت الكمية: % (%)', pr.name, vr->>'label'; end if;
+      unit := (vr->>'price')::int;
+      if nullif(vr->>'stock','') is not null then
+        if (vr->>'stock')::int < q then raise exception 'الكمية المتوفرة من % (%) هي %', pr.name, vr->>'label', vr->>'stock'; end if;
+        perform public.adjust_variant_stock(pr.id, vr->>'id', -q);
+      end if;
+    elsif pr.stock is not null then
+      if pr.stock < q then raise exception 'الكمية المتوفرة من % هي %', pr.name, pr.stock; end if;
+      update public.products set stock = stock - q where id = pr.id;
+    end if;
+    abf := abon and abd <> 0 and (it->>'ab') = 'b';
+    if abf then unit := greatest(10, (round((unit * (100 + abd))::numeric / 100 / 10) * 10)::int); end if;
+    sub := sub + unit * q;
+    lines := lines || (jsonb_build_object('id', pr.id, 'name', pr.name, 'price', unit, 'q', q)
+             || case when vr is null then '{}'::jsonb else jsonb_build_object('v', vr->>'id', 'vl', vr->>'label') end);
+    if abf then lines := jsonb_set(lines, array[(jsonb_array_length(lines) - 1)::text, 'ab'], '"b"'); end if;
+  end loop;
+
+  -- الحزم: نأخذ أفضل عرض واحد فقط (لا تتراكم)
+  for b in select * from public.bundles where active loop
+    bd := 0;
+    if b.kind = 'percent' then
+      select coalesce(sum((l->>'price')::int * (l->>'q')::int), 0), coalesce(sum((l->>'q')::int), 0) into esub, eq
+        from jsonb_array_elements(lines) l where cardinality(b.product_ids) = 0 or (l->>'id')::bigint = any(b.product_ids);
+      if eq >= b.min_qty then bd := (esub * b.value) / 100; end if;
+    elsif cardinality(b.product_ids) >= 2 then
+      sets := null; sumu := 0;
+      foreach pid in array b.product_ids loop
+        select coalesce(sum((l->>'q')::int), 0), coalesce(min((l->>'price')::int), 0) into qq, mn
+          from jsonb_array_elements(lines) l where (l->>'id')::bigint = pid;
+        sets := least(coalesce(sets, qq), qq); sumu := sumu + mn;
+      end loop;
+      if sets > 0 and sumu > b.value then bd := sets * (sumu - b.value); end if;
+    end if;
+    if bd > best then best := bd; best_name := b.name; end if;
+  end loop;
+
+  if coalesce(trim(p_coupon),'') <> '' then
+    select * into cp from public.coupons where code = upper(trim(p_coupon)) for update;
+    if not found or not cp.active or (cp.expires_at is not null and cp.expires_at < now())
+       or (cp.max_uses is not null and cp.used >= cp.max_uses) or sub < cp.min_total then
+      raise exception 'كود الخصم غير صالح'; end if;
+    cd := least(sub, case cp.kind when 'percent' then (sub * cp.value) / 100 else cp.value end);
+    update public.coupons set used = used + 1 where code = cp.code;
+  end if;
+  disc := least(sub, best + cd);
+
+  select coalesce((select value::int from public.settings where key = 'shipping_fee'), 600) into fee;
+  select coalesce((select value::int from public.settings where key = 'free_shipping_from'), 8000) into free_from;
+  select * into rate from public.shipping_rates where wilaya_code = wil;
+  if found then
+    ship := case p_delivery when 'desk' then rate.desk else rate.home end;
+    if ship is null then raise exception 'التوصيل للمكتب غير متوفر في هذه الولاية'; end if;
+  else ship := fee; end if;
+  if sub - disc >= free_from then ship := 0; end if;
+
+  insert into public.orders(name, phone, wilaya, address, payment, items, subtotal, shipping, total, delivery, discount, coupon, ip, promo)
+  values (trim(p_name), p_phone, trim(p_wilaya), trim(p_address), p_payment, lines, sub, ship, sub - disc + ship, p_delivery,
+          disc, nullif(upper(trim(coalesce(p_coupon,''))),''), caller_ip, case when best > 0 then best_name end)
+  returning id into oid;
+  delete from public.carts where phone = p_phone;
+  delete from public.otp_codes where phone = p_phone;
+  return jsonb_build_object('id', oid, 'subtotal', sub, 'discount', disc, 'bundle', case when best > 0 then best_name end, 'shipping', ship, 'total', sub - disc + ship);
+end $$;

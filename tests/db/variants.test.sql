@@ -213,3 +213,46 @@ begin
   update public.orders set status = 'delivered' where id = fid;
   raise notice 'DB V11 OK';
 end $$;
+
+-- ===== v12: اختبار A/B للأسعار =====
+do $$
+declare r jsonb; r0 jsonb; p int; ok boolean; v int;
+begin
+  update public.products set stock = null, in_stock = true where id = 2;
+  select price into p from public.products where id = 2;
+  -- مطفأ: العلامة ab تُتجاهل
+  update public.settings set value = '0' where key in ('ab_on');
+  delete from public.settings where key = 'ab_on';
+  set local role anon;
+  r0 := public.create_order('Ab T','0555100020','16 - Alger','rue 1','cod','[{"id":2,"q":1,"ab":"b"}]'::jsonb);
+  reset role;
+  assert (r0->>'subtotal')::int = p, 'ab ignored when off';
+  insert into public.settings values ('ab_on','1'),('ab_delta','10') on conflict (key) do update set value = excluded.value;
+  set local role anon;
+  r := public.create_order('Ab T','0555100021','16 - Alger','rue 1','cod','[{"id":2,"q":1,"ab":"b"}]'::jsonb);
+  reset role;
+  assert (r->>'subtotal')::int = (round(p * 1.10 / 10) * 10)::int, 'variant b price +10% rounded to 10';
+  assert exists (select 1 from public.orders where id = (r->>'id')::bigint and items->0->>'ab' = 'b'), 'order line tagged ab';
+  set local role anon;
+  r := public.create_order('Ab T','0555100022','16 - Alger','rue 1','cod','[{"id":2,"q":1}]'::jsonb);
+  reset role;
+  assert (r->>'subtotal')::int = p, 'variant a untouched';
+  -- حد التعديل 30%
+  update public.settings set value = '90' where key = 'ab_delta';
+  set local role anon;
+  r := public.create_order('Ab T','0555100023','16 - Alger','rue 1','cod','[{"id":2,"q":1,"ab":"b"}]'::jsonb);
+  reset role;
+  assert (r->>'subtotal')::int = (round(p * 1.30 / 10) * 10)::int, 'delta clamped to 30';
+  update public.settings set value = '10' where key = 'ab_delta';
+  -- المشاهدات
+  set local role anon; perform public.ab_view('a'); perform public.ab_view('b'); perform public.ab_view('b'); perform public.ab_view('z'); reset role;
+  assert (select n from public.ab_views where variant='b' and day = current_date) = 2, 'b views counted';
+  assert (select count(*) from public.ab_views) = 2, 'invalid variant ignored';
+  ok := false; begin set local role anon; perform public.ab_report(); exception when others then ok := true; end; reset role;
+  assert ok, 'anon cannot read ab report';
+  assert not has_table_privilege('anon','public.ab_views','select'), 'anon cannot read views';
+  update public.settings set value = '0' where key = 'ab_on';
+  set local role anon; perform public.ab_view('a'); reset role;
+  assert (select n from public.ab_views where variant='a' and day = current_date) = 1, 'no views counted when off';
+  raise notice 'DB V12 OK';
+end $$;

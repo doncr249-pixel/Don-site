@@ -38,6 +38,7 @@ nav{position:sticky;top:0;z-index:20;background:#fff;box-shadow:0 1px 8px rgba(0
 .trust div{background:#fff;border-radius:12px;padding:14px 8px;text-align:center;font-size:.9rem;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .trust span{display:block;font-size:1.5rem}
 section{max-width:1000px;margin:0 auto;padding:44px 16px}
+#about,#faq,#policy,footer{content-visibility:auto;contain-intrinsic-size:auto 320px}
 h2{text-align:center;color:var(--main);margin-bottom:22px}
 .filters{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:20px}
 .filters button{border:1px solid var(--main);background:#fff;color:var(--main);border-radius:20px;padding:6px 16px}
@@ -473,7 +474,7 @@ function saveAbandoned(){
   const ph=$("phone").value.trim();
   if(!SB.on()||!/^0[5-7][0-9]{8}$/.test(ph)||!cart.length)return;
   const k=ph+JSON.stringify(cart);if(k===_saved)return;_saved=k;
-  SB.rpc("save_cart",{p_name:$("name").value.trim(),p_phone:ph,p_items:cart.map(i=>({id:i.id,q:i.q,v:i.v||undefined}))}).catch(()=>{});
+  SB.rpc("save_cart",{p_name:$("name").value.trim(),p_phone:ph,p_items:cart.map(i=>({id:i.id,q:i.q,v:i.v||undefined,ab:abTag()}))}).catch(()=>{});
 }
 $("phone").onchange=saveAbandoned;$("name").onchange=saveAbandoned;
 function openCart(){$("drawer").classList.add("show");$("ov").classList.add("show")}
@@ -502,7 +503,7 @@ $("form").onsubmit=async e=>{
   if(SB.on()){
     btn.disabled=true;btn.textContent=T("sending");
     try{
-      const args={p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q,v:i.v||undefined})),p_delivery:Object.keys(RATES).length?dlv:"home",p_coupon:coupon?coupon.code:null};
+      const args={p_name:$("name").value.trim(),p_phone:$("phone").value.trim(),p_wilaya:$("wilaya").value,p_address:$("addr").value.trim(),p_payment:pay,p_items:cart.map(i=>({id:i.id,q:i.q,v:i.v||undefined,ab:abTag()})),p_delivery:Object.keys(RATES).length?dlv:"home",p_coupon:coupon?coupon.code:null};
       const r=CONFIG.turnstileKey?await SB.fn("order",{...args,token:tsToken}):await SB.rpc("create_order",args);
       orderNo=r.id;t={sub:r.subtotal,disc:r.discount||0,ship:r.shipping,total:r.total};
     }catch(err){
