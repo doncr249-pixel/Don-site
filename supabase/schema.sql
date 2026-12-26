@@ -1222,3 +1222,253 @@ end $$;
 revoke all on function public.thank_coupon() from public, anon, authenticated;
 drop trigger if exists trg_thank_coupon on public.orders;
 create trigger trg_thank_coupon after update of status on public.orders for each row execute function public.thank_coupon();
+
+-- =====================================================================
+-- v11: تقارير أسبوعية، تنبيه المخزون، مرتجعات، حساب الزبون، كود الإحالة
+-- =====================================================================
+
+-- ---------- تقرير (للمدراء) ----------
+create or replace function public.report_core(p_days int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d int := least(greatest(coalesce(p_days,7),1),365); since timestamptz := now() - make_interval(days => d);
+        thr int := coalesce(nullif((select value from public.settings where key='low_stock'),'')::int, 5);
+        r jsonb;
+begin
+  select jsonb_build_object(
+    'days', d,
+    'orders', count(*),
+    'revenue', coalesce(sum(total) filter (where status not in ('cancelled','returned')),0),
+    'delivered', count(*) filter (where status='delivered'),
+    'cancelled', count(*) filter (where status='cancelled'),
+    'returned', count(*) filter (where status='returned'),
+    'aov', coalesce(round(avg(total) filter (where status not in ('cancelled','returned'))),0)
+  ) into r from public.orders where created_at >= since;
+  r := r || jsonb_build_object(
+    'top', (select coalesce(jsonb_agg(t), '[]'::jsonb) from (
+        select x->>'name' as name, sum((x->>'q')::int) as qty
+        from public.orders o, jsonb_array_elements(o.items) x
+        where o.created_at >= since and o.status not in ('cancelled','returned')
+        group by 1 order by 2 desc limit 5) t),
+    'stale', (select coalesce(jsonb_agg(p.name), '[]'::jsonb) from public.products p
+        where p.active and not exists (
+          select 1 from public.orders o, jsonb_array_elements(o.items) x
+          where o.created_at >= now() - interval '30 days' and o.status not in ('cancelled','returned')
+            and (x->>'id')::bigint = p.id)),
+    'low', (select coalesce(jsonb_agg(jsonb_build_object('name', p.name, 'stock', p.stock)), '[]'::jsonb)
+        from public.products p where p.active and p.stock is not null and p.stock <= thr),
+    'low_variants', (select coalesce(jsonb_agg(jsonb_build_object('name', p.name, 'variant', v->>'label', 'stock', (v->>'stock')::int)), '[]'::jsonb)
+        from public.products p, jsonb_array_elements(p.variants) v
+        where p.active and (v->>'stock') ~ '^[0-9]{1,9}$' and (v->>'stock')::int <= thr),
+    'threshold', thr);
+  return r;
+end $$;
+revoke all on function public.report_core(int) from public, anon, authenticated;
+
+create or replace function public.weekly_report(p_days int default 7) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'غير مصرح'; end if;
+  return public.report_core(p_days);
+end $$;
+revoke all on function public.weekly_report(int) from public, anon;
+grant execute on function public.weekly_report(int) to authenticated;
+
+create or replace function public.report_text(p_days int) returns text
+language plpgsql security definer set search_path = public as $$
+declare r jsonb := public.report_core(p_days); s text;
+begin
+  s := '📊 تقرير آخر ' || (r->>'days') || ' يوم' || E'\n' ||
+       'الطلبات: ' || (r->>'orders') || ' | المداخيل: ' || (r->>'revenue') || ' دج | متوسط الطلب: ' || (r->>'aov') || E'\n' ||
+       'مسلّم: ' || (r->>'delivered') || ' | ملغى: ' || (r->>'cancelled') || ' | مرتجع: ' || (r->>'returned');
+  if jsonb_array_length(r->'top') > 0 then
+    s := s || E'\nالأكثر مبيعا: ' || (select string_agg((t->>'name') || ' ×' || (t->>'qty'), '، ') from jsonb_array_elements(r->'top') t);
+  end if;
+  if jsonb_array_length(r->'low') > 0 then
+    s := s || E'\n⚠️ مخزون قليل: ' || (select string_agg((t->>'name') || ' (' || (t->>'stock') || ')', '، ') from jsonb_array_elements(r->'low') t);
+  end if;
+  if jsonb_array_length(r->'stale') > 0 then
+    s := s || E'\n💤 راكد 30 يوما: ' || (select string_agg(t #>> '{}', '، ') from jsonb_array_elements(r->'stale') t);
+  end if;
+  return left(s, 3500);
+end $$;
+revoke all on function public.report_text(int) from public, anon, authenticated;
+
+create or replace function public.send_report(p_days int default 7) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'للمالك فقط'; end if;
+  perform public.tg_send(public.report_text(p_days));
+end $$;
+revoke all on function public.send_report(int) from public, anon;
+grant execute on function public.send_report(int) to authenticated;
+
+create or replace function public.report_cron() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce((select value from public.settings where key='weekly_report'),'') = '1' then
+    perform public.tg_send(public.report_text(7));
+  end if;
+exception when others then null;
+end $$;
+revoke all on function public.report_cron() from public, anon, authenticated;
+
+-- جدولة أسبوعية (الأحد 08:00 UTC) إذا كان pg_cron متاحا؛ التقرير يُرسل فقط إذا فعّل المالك weekly_report=1
+do $$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    if not exists (select 1 from cron.job where jobname = 'weekly_report') then
+      perform cron.schedule('weekly_report', '0 8 * * 0', 'select public.report_cron()');
+    end if;
+  end if;
+exception when others then null;
+end $$;
+
+-- تنبيه فوري عند نزول المخزون تحت الحد
+create or replace function public.low_stock_alert() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare thr int := coalesce(nullif((select value from public.settings where key='low_stock'),'')::int, 5);
+begin
+  if new.stock is not null and new.stock <= thr and (old.stock is null or old.stock > thr) then
+    perform public.tg_send('⚠️ مخزون قليل: ' || new.name || ' — بقي ' || new.stock);
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+revoke all on function public.low_stock_alert() from public, anon, authenticated;
+drop trigger if exists trg_low_stock on public.products;
+create trigger trg_low_stock after update of stock on public.products for each row execute function public.low_stock_alert();
+
+-- ---------- طلبات الإرجاع ----------
+create table if not exists public.return_requests (
+  id bigint generated by default as identity primary key,
+  order_id bigint not null references public.orders(id) on delete cascade,
+  phone text not null,
+  reason text not null check (length(reason) between 3 and 500),
+  status text not null default 'pending' check (status in ('pending','approved','rejected','received','refunded')),
+  admin_note text check (admin_note is null or length(admin_note) <= 500),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists return_requests_order on public.return_requests(order_id);
+alter table public.return_requests enable row level security;
+drop policy if exists "admin returns" on public.return_requests;
+create policy "admin returns" on public.return_requests for select to authenticated using (public.is_admin());
+drop policy if exists "admin returns upd" on public.return_requests;
+create policy "admin returns upd" on public.return_requests for update to authenticated using (public.is_admin()) with check (public.is_admin());
+revoke all on public.return_requests from anon, authenticated;
+grant select on public.return_requests to authenticated;
+grant update (status, admin_note) on public.return_requests to authenticated;
+
+create or replace function public.request_return(p_order bigint, p_phone text, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare o public.orders%rowtype; ip text := coalesce(public.client_ip(), '?'); n int;
+        days int := coalesce(nullif((select value from public.settings where key='return_days'),'')::int, 7);
+begin
+  select count(*) into n from public.rate_events where kind = 'return_req' and key = ip and ts > now() - interval '1 hour';
+  if n >= 5 then raise exception 'حاول لاحقا'; end if;
+  insert into public.rate_events(kind, key) values ('return_req', ip);
+  select * into o from public.orders where id = p_order and phone = p_phone;
+  if not found then raise exception 'الطلب غير موجود'; end if;
+  if o.status <> 'delivered' then raise exception 'يمكن طلب الإرجاع بعد استلام الطلب فقط'; end if;
+  if days > 0 and o.created_at < now() - make_interval(days => days + 30) then raise exception 'انتهت مدة الإرجاع'; end if;
+  if exists (select 1 from public.return_requests where order_id = p_order) then raise exception 'طلب الإرجاع مسجّل من قبل'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'اكتب سبب الإرجاع'; end if;
+  insert into public.return_requests(order_id, phone, reason) values (p_order, p_phone, left(trim(p_reason), 500));
+  perform public.tg_send('↩️ طلب إرجاع للطلب #' || p_order || ' (' || p_phone || '): ' || left(trim(p_reason), 200));
+end $$;
+revoke all on function public.request_return(bigint,text,text) from public;
+grant execute on function public.request_return(bigint,text,text) to anon, authenticated;
+
+create or replace function public.return_status(p_order bigint, p_phone text) returns jsonb
+language sql security definer set search_path = public as $$
+  select jsonb_build_object('status', status, 'note', admin_note, 'created_at', created_at)
+  from public.return_requests where order_id = p_order and phone = p_phone;
+$$;
+revoke all on function public.return_status(bigint,text) from public;
+grant execute on function public.return_status(bigint,text) to anon, authenticated;
+
+-- ---------- حساب الزبون: طلباتي ----------
+-- يكفي رقم الهاتف + رقم أي طلب سابق له، أو رمز واتساب موثّق لنفس الرقم
+create or replace function public.my_orders(p_phone text, p_order bigint default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ip text := coalesce(public.client_ip(), '?'); n int; okp boolean := false;
+begin
+  select count(*) into n from public.rate_events where kind = 'acct_fail' and key = ip and ts > now() - interval '1 hour';
+  if n >= 8 then return jsonb_build_object('error', 'rate_limited'); end if;
+  if exists (select 1 from public.otp_codes where phone = p_phone and verified_until > now()) then okp := true;
+  elsif p_order is not null and exists (select 1 from public.orders where id = p_order and phone = p_phone) then okp := true; end if;
+  if not okp then
+    insert into public.rate_events(kind, key) values ('acct_fail', ip);
+    return null;
+  end if;
+  return (select coalesce(jsonb_agg(t order by (t->>'id')::bigint desc), '[]'::jsonb) from (
+    select jsonb_build_object('id', o.id, 'created_at', o.created_at, 'status', o.status, 'total', o.total,
+      'tracking_code', o.tracking_code,
+      'items', (select coalesce(jsonb_agg(jsonb_build_object('name', x->>'name', 'q', (x->>'q')::int)), '[]'::jsonb) from jsonb_array_elements(o.items) x)) as t
+    from public.orders o where o.phone = p_phone order by o.id desc limit 20) s);
+end $$;
+revoke all on function public.my_orders(text,bigint) from public;
+grant execute on function public.my_orders(text,bigint) to anon, authenticated;
+
+-- ---------- كود الإحالة ----------
+create table if not exists public.referral_codes (
+  code text primary key,
+  phone text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table public.referral_codes enable row level security;
+drop policy if exists "owner referrals" on public.referral_codes;
+create policy "owner referrals" on public.referral_codes for select to authenticated using (public.is_admin());
+revoke all on public.referral_codes from anon, authenticated;
+grant select on public.referral_codes to authenticated;
+
+-- ref_friend_pct: خصم الصديق (0 = الميزة معطّلة)، ref_reward_pct: مكافأة صاحب الكود بعد تسليم أول طلب لصديقه
+create or replace function public.my_referral(p_order bigint, p_phone text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare pct int := coalesce(nullif((select value from public.settings where key='ref_friend_pct'),'')::int, 0);
+        c text; ip text := coalesce(public.client_ip(), '?'); n int;
+begin
+  if pct not between 1 and 50 then return null; end if;
+  select count(*) into n from public.rate_events where kind = 'ref' and key = ip and ts > now() - interval '1 hour';
+  if n >= 10 then return null; end if;
+  insert into public.rate_events(kind, key) values ('ref', ip);
+  if not exists (select 1 from public.orders where id = p_order and phone = p_phone and status = 'delivered') then return null; end if;
+  select code into c from public.referral_codes where phone = p_phone;
+  if c is null then
+    c := 'REF' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+    insert into public.coupons(code, kind, value, min_total, max_uses, used, active)
+      values (c, 'percent', pct, 0, null, 0, true);
+    insert into public.referral_codes(code, phone) values (c, p_phone);
+  end if;
+  return jsonb_build_object('code', c, 'pct', pct);
+end $$;
+revoke all on function public.my_referral(bigint,text) from public;
+grant execute on function public.my_referral(bigint,text) to anon, authenticated;
+
+create or replace function public.referral_reward() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare rp int := coalesce(nullif((select value from public.settings where key='ref_reward_pct'),'')::int, 0);
+        ref text; rc text; tpl text; en text;
+begin
+  if new.status = 'delivered' and old.status is distinct from 'delivered' and coalesce(new.coupon,'') like 'REF%' and rp between 1 and 50 then
+    select r.phone into ref from public.referral_codes r where r.code = new.coupon;
+    if ref is not null and ref <> new.phone
+       and not exists (select 1 from public.orders where phone = new.phone and status = 'delivered' and id <> new.id) then
+      rc := 'RWD' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+      insert into public.coupons(code, kind, value, min_total, max_uses, used, active, expires_at)
+        values (rc, 'percent', rp, 0, 1, 0, true, now() + interval '60 days');
+      select value into en from public.settings where key = 'wa_enabled';
+      select value into tpl from public.settings where key = 'wa_tpl_coupon';
+      if en = '1' and coalesce(tpl,'') <> '' then
+        perform public.wa_send(ref, tpl, array['', rc, rp::text]);
+      else
+        perform public.tg_send('🎁 مكافأة إحالة ' || rc || ' (' || rp || '%) للزبون ' || ref || ' — أرسلها له يدويا');
+      end if;
+    end if;
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+revoke all on function public.referral_reward() from public, anon, authenticated;
+drop trigger if exists trg_referral_reward on public.orders;
+create trigger trg_referral_reward after update of status on public.orders for each row execute function public.referral_reward();

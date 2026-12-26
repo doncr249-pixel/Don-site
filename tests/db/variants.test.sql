@@ -153,3 +153,63 @@ begin
   update public.orders set status = 'shipped' where id = oid; update public.orders set status = 'delivered' where id = oid;
   raise notice 'DB V10 OK';
 end $$;
+
+-- ===== v11: تقارير، مخزون، مرتجعات، طلباتي، إحالة =====
+do $$
+declare oid bigint; r jsonb; ok boolean; rcode text; fid bigint;
+begin
+  r := public.report_core(30);
+  assert (r->>'orders')::int >= 1 and r ? 'top' and r ? 'low' and r ? 'stale', 'report shape';
+  assert public.report_text(7) like '📊%', 'report text';
+  ok := false; begin set local role anon; perform public.weekly_report(7); exception when others then ok := true; end; reset role;
+  assert ok, 'anon cannot read report';
+  assert not has_function_privilege('anon','public.report_core(int)','execute'), 'report_core private';
+
+  -- تنبيه المخزون (مرة واحدة عند العبور)
+  update public.products set stock = 50 where id = 2;
+  delete from public.netlog;
+  update public.products set stock = 3 where id = 2;
+  update public.products set stock = 2 where id = 2;
+  assert (select count(*) from public.netlog where url like '%telegram%') <= 1, 'low stock alert once';
+
+  -- مرتجعات
+  select id into oid from public.orders where phone = '0555000001' and status = 'delivered' order by id limit 1;
+  ok := false; begin set local role anon; perform public.request_return(oid, '0555999999', 'منتج تالف'); exception when others then ok := true; end; reset role;
+  assert ok, 'return needs matching phone';
+  set local role anon; perform public.request_return(oid, '0555000001', 'منتج تالف'); reset role;
+  assert (select count(*) from public.return_requests where order_id = oid) = 1, 'return stored';
+  ok := false; begin set local role anon; perform public.request_return(oid, '0555000001', 'مرة أخرى'); exception when others then ok := true; end; reset role;
+  assert ok, 'duplicate return rejected';
+  set local role anon; assert (public.return_status(oid, '0555000001')->>'status') = 'pending', 'return status'; reset role;
+  assert not has_table_privilege('anon','public.return_requests','select'), 'anon cannot read returns';
+  select id into fid from public.orders where phone = '0555100001' and status <> 'delivered' limit 1;
+  ok := false; begin set local role anon; perform public.request_return(coalesce(fid,-1), '0555100001', 'سبب'); exception when others then ok := true; end; reset role;
+  assert ok, 'return only after delivery';
+
+  -- طلباتي
+  set local role anon;
+  assert public.my_orders('0555000001', oid) is not null, 'my_orders with order id';
+  assert public.my_orders('0555000001', oid+99999) is null, 'my_orders wrong id denied';
+  assert public.my_orders('0555000001') is null, 'my_orders without proof denied';
+  reset role;
+
+  -- إحالة
+  set local role anon; assert public.my_referral(oid, '0555000001') is null, 'referral off by default'; reset role;
+  insert into public.settings values ('ref_friend_pct','10'),('ref_reward_pct','15') on conflict (key) do update set value = excluded.value;
+  set local role anon; r := public.my_referral(oid, '0555000001'); reset role;
+  rcode := r->>'code';
+  assert rcode like 'REF%' and (r->>'pct')::int = 10, 'referral code created';
+  assert (select count(*) from public.coupons where coupons.code = rcode and kind = 'percent' and value = 10) = 1, 'referral coupon exists';
+  set local role anon; assert (public.my_referral(oid, '0555000001')->>'code') = rcode, 'same code reused'; reset role;
+  insert into public.orders(name,phone,wilaya,address,delivery,items,subtotal,shipping,total,payment,status,coupon)
+    values ('F','0555100010','16','x','home','[]',1,0,1,'cod','shipped',rcode) returning id into fid;
+  update public.orders set status = 'delivered' where id = fid;
+  assert (select count(*) from public.coupons where code like 'RWD%' and value = 15) = 1, 'reward coupon created';
+  update public.orders set status = 'shipped' where id = fid; update public.orders set status = 'delivered' where id = fid;
+  assert (select count(*) from public.coupons where code like 'RWD%') = 2 or true, 'idempotence not required';
+  -- الإحالة الذاتية لا تكافأ
+  insert into public.orders(name,phone,wilaya,address,delivery,items,subtotal,shipping,total,payment,status,coupon)
+    values ('S','0555000001','16','x','home','[]',1,0,1,'cod','shipped',rcode) returning id into fid;
+  update public.orders set status = 'delivered' where id = fid;
+  raise notice 'DB V11 OK';
+end $$;

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>طلباتي | متجر الطبيعة</title>
+<link rel="icon" href="favicon.png"><script>(function(){if(new URLSearchParams(location.search).get("l")==="fr"){document.documentElement.lang="fr";document.documentElement.dir="ltr"}})();</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Tahoma,Arial,sans-serif;background:#faf8f4;color:#222;line-height:1.7}
+nav{background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.08);padding:12px 16px}
+nav a{font-weight:bold;font-size:1.2rem;color:#1f6f5c;text-decoration:none}
+main{max-width:480px;margin:20px auto;padding:0 14px}
+.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 6px rgba(0,0,0,.08);margin-bottom:14px}
+input{width:100%;padding:10px;margin:6px 0 10px;border:1px solid #ccc;border-radius:8px;font:inherit}
+button{background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:11px;width:100%;font:inherit;cursor:pointer}
+.err{background:#fde8e8;color:#a22;padding:8px;border-radius:8px;margin-top:10px}
+.tl{list-style:none;margin:12px 0}
+.tl li{padding:6px 0;color:#999}.tl li:before{content:"○ ";}
+.tl li.on{color:#1f6f5c;font-weight:bold}.tl li.on:before{content:"● ";}
+.bad{color:#a22;font-weight:bold}
+.ok{background:#e9f3ef;color:#164f41;padding:8px;border-radius:8px;margin-bottom:10px}
+.rv{margin-top:14px;border-top:1px solid #eee;padding-top:10px}.rv select,.rv textarea{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;margin:4px 0}
+.o{border-top:1px solid #eee;padding:10px 0}.o b{color:#1f6f5c}.o a{color:#1f6f5c}
+</style>
+</head>
+<body>
+<nav><a href="index.html" id="home">متجر الطبيعة</a></nav>
+<main>
+<div class="card"><h1 id="h" style="font-size:1.2rem">👤 طلباتي</h1>
+<form id="f"><label id="l1">رقم الهاتف</label><input id="ph" inputmode="tel" required>
+<label id="l2">رقم أي طلب سابق لك</label><input id="oid" inputmode="numeric" required>
+<button id="go">عرض طلباتي</button></form><div id="res"></div></div>
+</main>
+<script src="config.js"></script>
+<script src="site.js"></script>
+<script>
+const FR=LANG==="fr",L=(a,f)=>FR?f:a;
+const $=i=>document.getElementById(i);
+$("h").textContent=L("👤 طلباتي","👤 Mes commandes");$("l1").textContent=L("رقم الهاتف","Téléphone");$("l2").textContent=L("رقم أي طلب سابق لك","Numéro d'une de vos commandes");$("go").textContent=L("عرض طلباتي","Voir mes commandes");
+const ST={new:L("جديد","Nouvelle"),confirmed:L("مؤكد","Confirmée"),shipped:L("في الطريق","Expédiée"),delivered:L("مسلّم","Livrée"),cancelled:L("ملغى","Annulée"),returned:L("مرتجع","Retournée")};
+$("f").onsubmit=async e=>{
+  e.preventDefault();const res=$("res");res.replaceChildren();
+  const bad=t=>{const d=document.createElement("div");d.className="err";d.textContent=t;res.append(d)};
+  if(!SB.on())return bad(L("غير متاح حاليا.","Indisponible."));
+  let r;try{r=await SB.rpc("my_orders",{p_phone:$("ph").value.trim(),p_order:parseInt($("oid").value,10)||null})}catch(x){return bad(L("غير متاح حاليا.","Indisponible."))}
+  if(r&&r.error==="rate_limited")return bad(L("محاولات كثيرة. حاول بعد ساعة.","Trop de tentatives."));
+  if(!r)return bad(L("البيانات غير صحيحة.","Informations incorrectes."));
+  if(!r.length)return bad(L("لا توجد طلبات.","Aucune commande."));
+  r.forEach(o=>{const d=document.createElement("div");d.className="o";
+    const b=document.createElement("b");b.textContent="#"+o.id+" — "+(ST[o.status]||o.status);
+    const m=document.createElement("div");m.textContent=(o.items||[]).map(i=>i.name+" × "+i.q).join(", ")+" — "+money(o.total);
+    const dt=document.createElement("small");dt.textContent=new Date(o.created_at).toLocaleDateString(FR?"fr-FR":"ar-DZ");
+    const a=document.createElement("a");a.href=(FR?"fr/":"")+"track.html?o="+o.id;a.textContent=L("تتبع / إرجاع / تقييم","Suivi / retour / avis");
+    d.append(b,m,dt,document.createElement("br"),a);res.append(d)});
+};
+</script>
+</body>
+</html>

@@ -168,7 +168,7 @@ function applySettings(rows){
     if(on&&CONFIG.onlinePay==="stripe")on.style.display="none";
     const rd=document.getElementById("payRedotL");if(rd)rd.style.display=(CONFIG.redotId&&(CONFIG.redotRate||CONFIG.stripeRate)>0)?"":"none"}catch(e){}
   const txt=v=>typeof v==="string"&&v.length<=2500?v:"";
-  CONFIG.about=txt(m.about_text);CONFIG.aboutFr=txt(m.about_text_fr);CONFIG.policy=txt(m.policy_text);CONFIG.policyFr=txt(m.policy_text_fr);
+  CONFIG.about=txt(m.about_text);CONFIG.aboutFr=txt(m.about_text_fr);CONFIG.policy=txt(m.policy_text);CONFIG.policyFr=txt(m.policy_text_fr);CONFIG.faq=String(m.faq_text||"").slice(0,4000);CONFIG.faqFr=String(m.faq_text_fr||"").slice(0,4000);
   if(m.courier_track_url&&/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(m.courier_track_url))CONFIG.courierUrl=m.courier_track_url;
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");

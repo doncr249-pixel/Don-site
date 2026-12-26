@@ -18,7 +18,7 @@ button{background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:11px;wid
 .tl{list-style:none;margin:12px 0}
 .tl li{padding:6px 0;color:#999}.tl li:before{content:"○ ";}
 .tl li.on{color:#1f6f5c;font-weight:bold}.tl li.on:before{content:"● ";}
-.bad{color:#a22;font-weight:bold}
+.bad{color:#a22;font-weight:bold}.bx{margin-top:14px;border-top:1px solid #eee;padding-top:10px}.bx textarea{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;margin:4px 0}
 .ok{background:#e9f3ef;color:#164f41;padding:8px;border-radius:8px;margin-bottom:10px}
 .rv{margin-top:14px;border-top:1px solid #eee;padding-top:10px}.rv select,.rv textarea{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;margin:4px 0}
 </style>
@@ -87,6 +87,30 @@ $("f").onsubmit=async e=>{
       });
       res.append(box);
     }
+  }
+  if(r.status==="delivered"){
+    const L=(x,y)=>FR?y:x,ph0=$("ph").value.trim();
+    const rb=document.createElement("div");rb.className="bx";res.append(rb);
+    const showRet=st=>{rb.replaceChildren();const b=document.createElement("b");b.textContent=L("↩️ إرجاع المنتج","↩️ Retour du produit");rb.append(b);
+      const p=document.createElement("div");p.style.margin="6px 0";
+      const NAMES={pending:L("قيد المراجعة","En cours d'examen"),approved:L("تمت الموافقة، سنتواصل معك","Approuvé, nous vous contactons"),rejected:L("تم الرفض","Refusé"),received:L("استلمنا المنتج","Produit reçu"),refunded:L("تم الاسترجاع","Remboursé")};
+      p.textContent=L("حالة الطلب: ","Statut : ")+(NAMES[st.status]||st.status)+(st.note?" — "+st.note:"");rb.append(p)};
+    SB.rpc("return_status",{p_order:r.id,p_phone:ph0}).then(st=>{
+      if(st&&st.status)return showRet(st);
+      const b=document.createElement("b");b.textContent=L("↩️ تريد إرجاع المنتج؟","↩️ Retourner le produit ?");
+      const ta=document.createElement("textarea");ta.rows=2;ta.maxLength=500;ta.placeholder=L("اكتب سبب الإرجاع","Motif du retour");
+      const bt=document.createElement("button");bt.type="button";bt.textContent=L("إرسال طلب الإرجاع","Envoyer la demande");
+      bt.onclick=async()=>{try{await SB.rpc("request_return",{p_order:r.id,p_phone:ph0,p_reason:ta.value.trim()});showRet({status:"pending"})}catch(e){alert(e.message)}};
+      rb.append(b,ta,bt)}).catch(()=>rb.remove());
+    SB.rpc("my_referral",{p_order:r.id,p_phone:ph0}).then(x=>{if(!x||!x.code)return;
+      const d=document.createElement("div");d.className="bx";
+      const b=document.createElement("b");b.textContent=L("🎁 شارك كودك مع صديق","🎁 Partagez votre code");
+      const c=document.createElement("div");c.style.cssText="font-size:1.3rem;letter-spacing:2px;margin:6px 0;direction:ltr";c.textContent=x.code;
+      const t=document.createElement("small");t.textContent=L("صديقك يحصل على خصم "+x.pct+"% عند استعمال هذا الكود في طلبه الأول.","Votre ami obtient "+x.pct+"% de réduction avec ce code.");
+      const sh=document.createElement("button");sh.type="button";sh.textContent=L("مشاركة","Partager");
+      sh.onclick=()=>{const m=L("استعمل كود "+x.code+" واحصل على خصم "+x.pct+"% من متجرنا: ","Utilisez le code "+x.code+" (-"+x.pct+"%) : ")+location.origin+location.pathname.replace(/track\.html$|fr\/track\.html$/,"");
+        if(navigator.share)navigator.share({text:m}).catch(()=>{});else{try{navigator.clipboard.writeText(m);sh.textContent="✓"}catch(e){}}};
+      d.append(b,c,t,document.createElement("br"),sh);res.append(d)}).catch(()=>{});
   }
   if(r.tracking_code){const t=document.createElement("div");t.textContent=S.tr+": "+r.tracking_code;t.style.marginTop="6px";res.append(t);
     SB.get("settings?key=eq.courier_track_url&select=value").then(x=>{const u=x&&x[0]&&x[0].value;if(u&&/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(u)){const a=document.createElement("a");a.href=u.replace("{code}",encodeURIComponent(r.tracking_code));a.target="_blank";a.rel="noopener";a.textContent=" ↗ "+T("trackLink");t.append(a)}}).catch(()=>{})}

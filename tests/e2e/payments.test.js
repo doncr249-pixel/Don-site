@@ -109,7 +109,7 @@ async function fill(pg){await pg.fill('#name','Test User');await pg.fill('#phone
    const labels=await pg.$$eval('.tabs button',b=>b.map(x=>x.textContent));
    ok(labels.includes('الطلبات')&&!labels.includes('المنتجات')&&!labels.includes('الكوبونات')&&!labels.includes('الإعدادات'),'staff sees limited tabs: '+labels.join(','));await pg.close();}
  { const {pg,errs}=await admin('owner');
-   const labels=await pg.$$eval('.tabs button',b=>b.map(x=>x.textContent));ok(labels.length===7,'owner sees all 7 tabs');
+   const labels=await pg.$$eval('.tabs button',b=>b.map(x=>x.textContent));ok(labels.length===8,'owner sees all 8 tabs');
    await pg.waitForSelector('.o');
    const wa=await pg.locator('.o').first().locator('a:has-text("واتساب")').getAttribute('href');ok(/wa\.me\/213555123456/.test(wa)&&/track\.html\?o=42/.test(decodeURIComponent(wa)),'order WhatsApp link (intl number + tracking url)');
    ok(await pg.locator('.paid').count()>=1,'paid badge');

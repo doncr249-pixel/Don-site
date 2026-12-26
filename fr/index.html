@@ -154,6 +154,7 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
 </section>
 
 <section id="about"><h2>À propos</h2><p style="text-align:center;max-width:720px;margin:0 auto">Boutique Nature est une boutique en ligne algérienne de soins naturels. Nous vendons : Huile de nigelle, Huile d'argan, Miel naturel, Savon naturel, Crème pour les mains, Shampooing naturel. Livraison dans les 58 wilayas, paiement à la livraison possible. Prix en dinars algériens (DA).</p></section>
+<section id="faq" style="display:none"><h2 id="faqH"></h2><div id="faqL" style="max-width:720px;margin:0 auto"></div></section>
 <section id="policy" style="display:none"><h2 id="policyH"></h2><p id="policyP" style="max-width:720px;margin:0 auto;white-space:pre-line;text-align:center"></p></section>
 
 
@@ -178,6 +179,8 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
 <footer>
   <p>© 2026 Boutique Nature · Tous droits réservés</p>
   <p><a href="track.html">📦 Suivre ma commande</a></p>
+  <p><a href="../account.html?l=fr">👤 Mes commandes</a></p>
+  <p><button id="pwa" type="button" style="display:none;background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer"></button></p>
   <p id="socials" style="margin-top:6px"></p>
   <p style="margin-top:6px">📞 <a id="tel" href="#">Appelez-nous</a> · 💬 <a id="wa" href="#">WhatsApp</a></p>
 </footer>
@@ -296,6 +299,9 @@ const sortPrice=p=>(p.variants&&p.variants.length)?priceFrom(p):p.price;
 function renderTexts(){
   const ap=document.querySelector("#about p"),at=LANG==="fr"?CONFIG.aboutFr:CONFIG.about;if(ap&&at)ap.textContent=at;
   const pt=LANG==="fr"?CONFIG.policyFr:CONFIG.policy;$("policy").style.display=pt?"":"none";if(pt){$("policyH").textContent=T("policyH");$("policyP").textContent=pt}
+  const fq=(LANG==="fr"?CONFIG.faqFr:CONFIG.faq)||"";const qa=fq.split("\n").map(l=>l.split("|")).filter(x=>x.length>=2&&x[0].trim()&&x[1].trim()).slice(0,30);
+  $("faq").style.display=qa.length?"":"none";if(qa.length){$("faqH").textContent=LANG==="fr"?"Questions fréquentes":"الأسئلة الشائعة";const L=$("faqL");L.replaceChildren();
+    qa.forEach(x=>{const d=document.createElement("details");d.style.cssText="background:#fff;border-radius:10px;padding:10px 14px;margin:8px 0;box-shadow:0 1px 6px rgba(0,0,0,.06)";const sm=document.createElement("summary");sm.style.cssText="cursor:pointer;font-weight:bold";sm.textContent=x[0].trim();const p=document.createElement("p");p.style.marginTop="6px";p.textContent=x.slice(1).join("|").trim();d.append(sm,p);L.append(d)})}
 }
 function setSearchUi(){
   $("srch").style.display=PRODUCTS.length>=5?"grid":"none";$("q").placeholder=T("search");
@@ -544,6 +550,9 @@ $("form").onsubmit=async e=>{
 
 renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
 loadRemote().then(ok=>{REMOTE_DONE=true;applyContact();setSearchUi();renderTexts();if(!ok){cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));update();return}cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id)&&(!getVar(P(i.id),i.v)===!i.v)&&!((P(i.id).variants||[]).length&&!i.v)).map(i=>({id:i.id,...(i.v?{v:i.v}:{}),q:Math.min(i.q,Math.max(1,unit(i).max))}));renderFilters();renderGrid();update()});
+
+let DEFERRED=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();DEFERRED=e;const b=$("pwa");b.textContent=LANG==="fr"?"📲 Installer l'application":"📲 ثبّت التطبيق على هاتفك";b.style.display="";b.onclick=async()=>{b.style.display="none";try{DEFERRED.prompt();await DEFERRED.userChoice}catch(x){}DEFERRED=null}});
+window.addEventListener("appinstalled",()=>{const b=$("pwa");if(b)b.style.display="none"});
 </script>
 </body>
 </html>

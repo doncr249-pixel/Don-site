@@ -99,6 +99,7 @@ M=[('<html lang="ar" dir="rtl">','<html lang="fr" dir="ltr">'),
 ('كيفاش نستبدل منتج؟','Comment échanger un produit ?'),('إذا وصلك منتج فيه مشكل، اتصل بنا في أقرب وقت ونتكفل بالاستبدال.','Si un produit arrive défectueux, contactez-nous rapidement et nous nous chargeons de l’échange.'),
 (f'© 2026 متجر الطبيعة · كل الحقوق محفوظة',f'© 2026 {brand} · Tous droits réservés'),
 ('📦 تتبع طلبي','📦 Suivre ma commande'),
+('👤 طلباتي','👤 Mes commandes'),
 ('اتصل بنا','Appelez-nous'),('>واتساب<','>WhatsApp<'),('aria-label="واتساب"','aria-label="WhatsApp"'),
 ('aria-label="السلة"','aria-label="Panier"'),('🛒 سلتك','🛒 Votre panier'),('aria-label="إغلاق"','aria-label="Fermer"'),
 ('<span>المجموع</span>','<span>Sous-total</span>'),('<span>التوصيل</span>','<span>Livraison</span>'),('<span>الإجمالي</span>','<span>Total</span>'),
@@ -107,7 +108,7 @@ M=[('<html lang="ar" dir="rtl">','<html lang="fr" dir="ltr">'),
 ('نوع التوصيل','Type de livraison'),('<span>للمنزل</span>','<span>À domicile</span>'),('<span>للمكتب</span>','<span>Au bureau</span>'),
 ('طريقة الدفع','Mode de paiement'),('💵 عند الاستلام','💵 À la livraison'),('💳 بطاقة ذهبية / CIB','💳 Edahabia / CIB'),('💳 Google Pay / بطاقة دولية','💳 Google Pay / Carte'),
 ('تأكيد الطلب','Confirmer la commande'),
-('href="track.html"','href="track.html"')]
+('href="account.html"','href="../account.html?l=fr"'),('href="track.html"','href="track.html"')]
 for a,b in M: s=s.replace(a,b)
 # canonical / alternates
 s=re.sub(r'<link rel="canonical" href="[^"]*">',f'<link rel="canonical" href="{BASE}fr/">',s)

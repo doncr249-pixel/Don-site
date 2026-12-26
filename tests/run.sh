@@ -12,7 +12,7 @@ if [ -n "${PGPORT:-}" ]; then step "database"; export PGHOST=${PGHOST:-localhost
   psql -q -d wtest -f tests/db/stubs.sql >/dev/null 2>&1
   sed '/create extension if not exists pg_net/d' supabase/schema.sql > "$TMPD/schema_ci.sql"
   for i in 1 2; do psql -q -d wtest -v ON_ERROR_STOP=1 -f "$TMPD/schema_ci.sql" >/dev/null 2>"$TMPD/ci_err" || { cat "$TMPD/ci_err"; FAIL=1; }; done
-  psql -q -d wtest -v ON_ERROR_STOP=1 -f tests/db/variants.test.sql 2>&1 | grep -E "ERROR|DB TESTS OK|DB V9 OK|DB V10 OK" | tee "$TMPD/dbout" ; grep -q "DB V10 OK" "$TMPD/dbout" || FAIL=1; grep -q ERROR "$TMPD/dbout" && FAIL=1
+  psql -q -d wtest -v ON_ERROR_STOP=1 -f tests/db/variants.test.sql 2>&1 | grep -E "ERROR|DB TESTS OK|DB V9 OK|DB V10 OK|DB V11 OK" | tee "$TMPD/dbout" ; grep -q "DB V11 OK" "$TMPD/dbout" || FAIL=1; grep -q ERROR "$TMPD/dbout" && FAIL=1
 fi
 if [ -z "${SKIP_E2E:-}" ]; then step "browser e2e"; export REPO=$PWD PORT=${PORT:-8898}
   (python3 -m http.server $PORT >/dev/null 2>&1 & echo $! > "$TMPD/srv.pid"); sleep 1
