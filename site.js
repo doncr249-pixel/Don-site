@@ -168,7 +168,7 @@ function applySettings(rows){
     if(on&&CONFIG.onlinePay==="stripe")on.style.display="none";
     const rd=document.getElementById("payRedotL");if(rd)rd.style.display=(CONFIG.redotId&&(CONFIG.redotRate||CONFIG.stripeRate)>0)?"":"none"}catch(e){}
   const txt=v=>typeof v==="string"&&v.length<=2500?v:"";
-  CONFIG.about=txt(m.about_text);CONFIG.aboutFr=txt(m.about_text_fr);CONFIG.policy=txt(m.policy_text);CONFIG.policyFr=txt(m.policy_text_fr);CONFIG.faq=String(m.faq_text||"").slice(0,4000);CONFIG.faqFr=String(m.faq_text_fr||"").slice(0,4000);
+  CONFIG.about=txt(m.about_text);CONFIG.aboutFr=txt(m.about_text_fr);CONFIG.policy=txt(m.policy_text);CONFIG.policyFr=txt(m.policy_text_fr);CONFIG.faq=String(m.faq_text||"").slice(0,4000);CONFIG.offer={t:String(m.offer_text||"").slice(0,120),f:String(m.offer_text_fr||"").slice(0,120),end:Date.parse(m.offer_end||"")||0};CONFIG.trust=String(m.trust_text||"").slice(0,1000);CONFIG.trustFr=String(m.trust_text_fr||"").slice(0,1000);CONFIG.faqFr=String(m.faq_text_fr||"").slice(0,4000);
   if(m.courier_track_url&&/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(m.courier_track_url))CONFIG.courierUrl=m.courier_track_url;
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
@@ -244,6 +244,21 @@ addEventListener("error",e=>{if(e&&e.filename&&e.filename.indexOf(location.origi
 addEventListener("unhandledrejection",e=>{const m=e&&e.reason&&(e.reason.message||String(e.reason))||"";if(m&&!/Failed to fetch|NetworkError|Load failed|aborted/i.test(m))logErr("promise",m)});
 /* ====== اختبار A/B للأسعار: نصف الزوار يرون السعر المعدّل؛ الخادم هو من يحسب السعر الفعلي ====== */
 try{const o=window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url;if(o&&/^https:\/\/[^\s\/]+$/.test(o)&&!document.querySelector("link[rel=preconnect]")){const l=document.createElement("link");l.rel="preconnect";l.href=o;l.crossOrigin="";document.head.appendChild(l)}}catch(e){}
+/* شريط العرض بعدّاد حقيقي: يختفي تلقائيا عند انتهاء الوقت */
+function offerBar(){
+  try{
+    const o=CONFIG.offer||{},txt=(LANG==="fr"?o.f:o.t)||o.t||"";
+    const old=document.getElementById("offerBar");if(old)old.remove();
+    if(!txt||!o.end||o.end<=Date.now()||!document.body)return;
+    const bar=document.createElement("div");bar.id="offerBar";bar.setAttribute("role","status");
+    bar.style.cssText="background:#b4472f;color:#fff;text-align:center;padding:8px 12px;font-weight:bold;font-size:.95rem;position:sticky;top:0;z-index:60";
+    const t=document.createElement("span"),c=document.createElement("span");c.style.cssText="margin:0 10px;direction:ltr;display:inline-block;font-variant-numeric:tabular-nums";t.textContent=txt;bar.append(t,c);
+    document.body.prepend(bar);
+    const p=n=>String(n).padStart(2,"0");
+    const tick=()=>{const s=Math.floor((o.end-Date.now())/1000);if(s<=0){bar.remove();clearInterval(iv);return}const d=Math.floor(s/86400);c.textContent=(d?d+(LANG==="fr"?"j ":"ي "):"")+p(Math.floor(s%86400/3600))+":"+p(Math.floor(s%3600/60))+":"+p(s%60)};
+    const iv=setInterval(tick,1000);tick();
+  }catch(e){}
+}
 const AB={on:false,v:"a",d:0};
 const abTag=()=>AB.on&&AB.v==="b"?"b":undefined;
 function abInit(sets){
@@ -270,7 +285,7 @@ async function _load(){
     if(Array.isArray(prods)&&prods.length){
       PRODUCTS=prods.map(r=>({imgs:(Array.isArray(r.images)?r.images:[]).filter(u=>typeof u==="string"&&/^https:\/\//.test(u)).slice(0,6),id:r.id,slug:r.slug,name:r.name,desc:r.descr||"",cat:r.cat||"",price:r.price,old:r.old_price||undefined,e:r.emoji||"🛍️",img:(r.image_url&&/^https:\/\//.test(r.image_url))?r.image_url:"",stock:r.stock==null?null:r.stock,nameFr:r.name_fr||"",descFr:r.descr_fr||"",catFr:r.cat_fr||"",inStock:r.in_stock!==false&&(r.stock==null||r.stock>0)||(Array.isArray(r.variants)&&r.variants.length>0&&r.in_stock!==false),variants:cleanVariants(r.variants),vLabel:r.variant_label||"",vLabelFr:r.variant_label_fr||""}));
     }
-    applySettings(sets);abInit(sets);
+    applySettings(sets);abInit(sets);offerBar();
     return true;
   }catch(e){return false}
   finally{initTracking()}

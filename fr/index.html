@@ -147,6 +147,7 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
   <div><span>↩️</span>Échange garanti</div>
 </div>
 
+<div id="trust" style="display:none"></div>
 <section id="products">
   <h2>Nos produits</h2>
   <div id="srch" style="display:none;max-width:560px;margin:0 auto 14px;gap:8px;grid-template-columns:1fr auto"><input id="q" type="search" autocomplete="off" aria-label="search" style="padding:10px 14px;border:1px solid #ccc;border-radius:12px"><select id="sort" aria-label="sort" style="padding:10px;border:1px solid #ccc;border-radius:12px"><option value="">-</option><option value="low"></option><option value="high"></option></select></div>
@@ -301,6 +302,10 @@ function renderTexts(){
   const ap=document.querySelector("#about p"),at=LANG==="fr"?CONFIG.aboutFr:CONFIG.about;if(ap&&at)ap.textContent=at;
   const pt=LANG==="fr"?CONFIG.policyFr:CONFIG.policy;$("policy").style.display=pt?"":"none";if(pt){$("policyH").textContent=T("policyH");$("policyP").textContent=pt}
   const fq=(LANG==="fr"?CONFIG.faqFr:CONFIG.faq)||"";const qa=fq.split("\n").map(l=>l.split("|")).filter(x=>x.length>=2&&x[0].trim()&&x[1].trim()).slice(0,30);
+  const tr=((LANG==="fr"?CONFIG.trustFr:CONFIG.trust)||"").split("\n").map(l=>l.split("|")).filter(x=>x.length>=2&&x[1].trim()).slice(0,6);
+  const tb=$("trust");tb.replaceChildren();tb.style.display=tr.length?"flex":"none";
+  if(tr.length){tb.style.cssText="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:1000px;margin:14px auto 0;padding:0 16px";
+    tr.forEach(x=>{const d=document.createElement("div");d.style.cssText="background:#fff;border-radius:999px;padding:7px 14px;font-size:.88rem;box-shadow:0 1px 6px rgba(0,0,0,.07)";d.textContent=x[0].trim()+" "+x.slice(1).join("|").trim();tb.append(d)})}
   $("faq").style.display=qa.length?"":"none";if(qa.length){$("faqH").textContent=LANG==="fr"?"Questions fréquentes":"الأسئلة الشائعة";const L=$("faqL");L.replaceChildren();
     qa.forEach(x=>{const d=document.createElement("details");d.style.cssText="background:#fff;border-radius:10px;padding:10px 14px;margin:8px 0;box-shadow:0 1px 6px rgba(0,0,0,.06)";const sm=document.createElement("summary");sm.style.cssText="cursor:pointer;font-weight:bold";sm.textContent=x[0].trim();const p=document.createElement("p");p.style.marginTop="6px";p.textContent=x.slice(1).join("|").trim();d.append(sm,p);L.append(d)})}
 }
@@ -549,8 +554,15 @@ $("form").onsubmit=async e=>{
   }
 };
 
+function buyLink(){
+  try{const s=new URLSearchParams(location.search).get("buy");if(!s)return;
+    const k="buy_"+s;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,"1");
+    const p=PRODUCTS.find(x=>x.slug===s);if(!p||p.inStock===false)return;
+    add(p.id);openCart();
+  }catch(e){}
+}
 renderFilters();renderGrid();update();if(location.hash==="#cart")openCart();
-loadRemote().then(ok=>{REMOTE_DONE=true;applyContact();setSearchUi();renderTexts();if(!ok){cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));update();return}cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id)&&(!getVar(P(i.id),i.v)===!i.v)&&!((P(i.id).variants||[]).length&&!i.v)).map(i=>({id:i.id,...(i.v?{v:i.v}:{}),q:Math.min(i.q,Math.max(1,unit(i).max))}));renderFilters();renderGrid();update()});
+loadRemote().then(ok=>{REMOTE_DONE=true;applyContact();setSearchUi();renderTexts();if(!ok){cart=cart.filter(i=>PRODUCTS.some(p=>p.id===i.id));update();return}cart=RAWCART.filter(i=>PRODUCTS.some(p=>p.id===i.id)&&(!getVar(P(i.id),i.v)===!i.v)&&!((P(i.id).variants||[]).length&&!i.v)).map(i=>({id:i.id,...(i.v?{v:i.v}:{}),q:Math.min(i.q,Math.max(1,unit(i).max))}));renderFilters();renderGrid();update();buyLink()});
 
 let DEFERRED=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();DEFERRED=e;const b=$("pwa");b.textContent=LANG==="fr"?"📲 Installer l'application":"📲 ثبّت التطبيق على هاتفك";b.style.display="";b.onclick=async()=>{b.style.display="none";try{DEFERRED.prompt();await DEFERRED.userChoice}catch(x){}DEFERRED=null}});
 window.addEventListener("appinstalled",()=>{const b=$("pwa");if(b)b.style.display="none"});
