@@ -1655,3 +1655,8 @@ begin
   delete from public.otp_codes where phone = p_phone;
   return jsonb_build_object('id', oid, 'subtotal', sub, 'discount', disc, 'bundle', case when best > 0 then best_name end, 'shipping', ship, 'total', sub - disc + ship);
 end $$;
+
+-- =====================================================================
+-- v13: تثبيت search_path لدالة client_ip (توصية Supabase Security Advisor)
+-- =====================================================================
+alter function public.client_ip() set search_path = pg_catalog, public;

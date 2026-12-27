@@ -256,3 +256,13 @@ begin
   assert (select n from public.ab_views where variant='a' and day = current_date) = 1, 'no views counted when off';
   raise notice 'DB V12 OK';
 end $$;
+
+-- ===== v13: search_path مثبّت =====
+do $$
+begin
+  assert exists (select 1 from pg_proc p where p.proname = 'client_ip' and p.pronamespace = 'public'::regnamespace
+                 and exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%')), 'client_ip search_path pinned';
+  set local request.headers = '{"x-forwarded-for":"1.2.3.4, 5.6.7.8"}';
+  assert public.client_ip() = '1.2.3.4', 'client_ip still parses forwarded header';
+  raise notice 'DB V13 OK';
+end $$;
