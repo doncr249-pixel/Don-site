@@ -15,6 +15,8 @@ let fails=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)fails++};
    if(u.includes('claim_admin'))return j('owner');
    if(u.includes('/rpc/weekly_report'))return j(rep);
    if(u.includes('/rpc/send_report')){reqs.push('send');return j(null)}
+   if(u.includes('/rpc/demo_counts'))return j({orders:4,carts:2,reviews:1,errors:0});
+   if(u.includes('/rpc/admin_reset_demo')){reqs.push('reset '+q.postData());return j({orders:4,carts:2,reviews:1})}
    if(u.includes('/rest/v1/return_requests')){if(m==='PATCH'){reqs.push('patch '+q.postData());return j([])}return j([{id:3,order_id:1,phone:'0555123456',reason:'تالف',status:'pending',admin_note:null,orders:{name:'علي',items:[{name:'زيت',q:1}],total:2500}}])}
    if(u.includes('/rest/v1/orders'))return j(orders);
    return j([]);});
@@ -35,6 +37,11 @@ let fails=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)fails++};
  ok('invoice opens with order data',(await pop.locator('body').innerText()).includes('فاتورة #1')&&(await pop.locator('body').innerText()).includes('علي'));
  await pg.click('button:has-text("الإعدادات")');await pg.waitForSelector('text=نمو وتشغيل',{timeout:5000});
  ok('growth settings card present',await pg.locator('text=كود الإحالة').count()>=1);
+ ok('reset card shows counts',(await pg.locator('body').innerText()).includes('4 طلب'));
+ pg.once('dialog',d=>d.dismiss());await pg.click('button:has-text("مسح البيانات التجريبية")');await pg.waitForTimeout(300);
+ ok('cancelled prompt sends nothing',!reqs.some(x=>x.startsWith('reset')));
+ pg.once('dialog',d=>d.accept('مسح'));await pg.click('button:has-text("مسح البيانات التجريبية")');await pg.waitForTimeout(400);
+ ok('confirmed reset sends confirmation word',reqs.some(x=>x.startsWith('reset')&&x.includes('مسح')));
  ok('no page errors',errs.length===0);if(errs.length)console.log(errs);
  await br.close();console.log('FAILS',fails);process.exit(fails?1:0);
 })();

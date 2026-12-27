@@ -678,6 +678,14 @@ async function loadSettings(){
     h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{try{const e=ofE.value?new Date(ofE.value).toISOString():"";
       if((ofT.value.trim()||ofF.value.trim())&&!e)return msg("حدّد وقت انتهاء العرض",true);
       await putSet({offer_text:ofT.value.trim(),offer_text_fr:ofF.value.trim(),offer_end:e,trust_text:trA.value.trim().slice(0,1000),trust_text_fr:trF.value.trim().slice(0,1000)});msg("تم الحفظ")}catch(x){msg(x.message,true)}}},"حفظ"));
+  // تجهيز للبيع: مسح البيانات التجريبية
+  const dcInfo=h("div",{class:"muted",style:"margin:6px 0"},"...");
+  const dcRefresh=async()=>{try{const c=await api("rpc/demo_counts",{method:"POST",body:"{}"});dcInfo.textContent="الموجود الآن: "+c.orders+" طلب، "+c.carts+" سلة، "+c.reviews+" تقييم، "+c.errors+" خطأ مسجّل"}catch(e){dcInfo.textContent=e.message}};
+  const dcc=h("div",{class:"card"},h("b",{},"🧹 تجهيز المتجر للبيع"),
+    h("div",{class:"muted",style:"margin:4px 0"},"يمسح الطلبات والسلال والتقييمات والمرتجعات وسجل الأخطاء وإحصائيات A/B وأكواد الإحالة، ويعيد ترقيم الطلبات من 1. لا يمسح المنتجات ولا الإعدادات ولا المفاتيح ولا الكوبونات اليدوية ولا المدراء. لا يمكن التراجع، فخذ نسخة احتياطية قبله."),
+    dcInfo,
+    h("button",{class:"b",style:"background:#a22",onclick:async()=>{const w=prompt("للتأكيد اكتب كلمة: مسح");if(w===null)return;try{const r=await api("rpc/admin_reset_demo",{method:"POST",body:JSON.stringify({p_confirm:w.trim()})});msg("تم المسح: "+r.orders+" طلب، "+r.carts+" سلة، "+r.reviews+" تقييم");dcRefresh()}catch(e){msg(e.message,true)}}},"مسح البيانات التجريبية"));
+  dcRefresh();
   // اختبار A/B للأسعار
   const abOn=h("input",{type:"checkbox",style:"width:auto"});abOn.checked=cur.ab_on==="1";
   const abD=h("input",{type:"number",min:"-30",max:"30",value:cur.ab_delta??"-10"});
@@ -794,7 +802,7 @@ async function loadSettings(){
   const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
   ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
-  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,ofc,abc,grow,prot,wa,errs,bk,adm,conn);
+  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,ofc,abc,dcc,grow,prot,wa,errs,bk,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

@@ -266,3 +266,38 @@ begin
   assert public.client_ip() = '1.2.3.4', 'client_ip still parses forwarded header';
   raise notice 'DB V13 OK';
 end $$;
+
+-- ===== v14: مسح البيانات التجريبية =====
+do $$
+declare uid uuid := gen_random_uuid(); ok boolean; r jsonb; nid bigint;
+begin
+  insert into auth.users(id, email) values (uid, 'own@test.dz');
+  insert into public.admins(user_id, role) values (uid, 'owner') on conflict (user_id) do update set role = 'owner';
+  insert into public.coupons(code, kind, value, min_total, active) values ('KEEP10','percent',10,0,true) on conflict (code) do nothing;
+  insert into public.coupons(code, kind, value, min_total, active) values ('REFABCDEF','percent',10,0,true) on conflict (code) do nothing;
+  assert (select count(*) from public.orders) > 0, 'precondition: orders exist';
+  -- غير المالك ممنوع
+  ok := false; begin set local role anon; perform public.admin_reset_demo('مسح'); exception when others then ok := true; end; reset role;
+  assert ok, 'anon cannot reset';
+  perform set_config('request.jwt.claim.sub', uid::text, true); perform set_config('request.jwt.claim.role', 'authenticated', true);
+  set local role authenticated;
+  assert (public.demo_counts()->>'orders')::int > 0, 'demo_counts works for owner';
+  ok := false; begin perform public.admin_reset_demo('x'); exception when others then ok := true; end;
+  assert ok, 'wrong confirmation rejected';
+  assert (select count(*) from public.orders) > 0, 'nothing deleted on wrong confirmation';
+  r := public.admin_reset_demo('مسح');
+  reset role;
+  assert (r->>'orders')::int > 0, 'returns counts';
+  assert (select count(*) from public.orders) = 0 and (select count(*) from public.carts) = 0 and (select count(*) from public.return_requests) = 0, 'transactional data cleared';
+  assert (select count(*) from public.products) > 0, 'products kept';
+  assert exists (select 1 from public.coupons where code = 'KEEP10'), 'manual coupon kept';
+  assert not exists (select 1 from public.coupons where code = 'REFABCDEF'), 'referral coupon cleared';
+  assert exists (select 1 from public.admins where user_id = uid), 'admins kept';
+  assert (select count(*) from public.settings) > 0, 'settings kept';
+  perform set_config('request.jwt.claim.sub', '', true); perform set_config('request.jwt.claim.role', '', true);
+  set local role anon;
+  nid := (public.create_order('N T','0555200001','16 - Alger','rue 1','cod','[{"id":2,"q":1}]'::jsonb)->>'id')::bigint;
+  reset role;
+  assert nid = 1, 'order numbering restarts at 1';
+  raise notice 'DB V14 OK';
+end $$;

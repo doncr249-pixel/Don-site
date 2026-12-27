@@ -1660,3 +1660,50 @@ end $$;
 -- v13: تثبيت search_path لدالة client_ip (توصية Supabase Security Advisor)
 -- =====================================================================
 alter function public.client_ip() set search_path = pg_catalog, public;
+
+-- =====================================================================
+-- v14: تجهيز المتجر للبيع — مسح البيانات التجريبية (للمالك فقط، بتأكيد صريح)
+-- يمسح: الطلبات، السلال، التقييمات، المرتجعات، سجل الأخطاء، إحصائيات A/B، أكواد الإحالة والشكر.
+-- لا يمسح: المنتجات، الإعدادات، المفاتيح، الكوبونات اليدوية، المدراء، التكاليف.
+-- =====================================================================
+create or replace function public.demo_counts() returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'للمالك فقط'; end if;
+  return jsonb_build_object(
+    'orders', (select count(*) from public.orders),
+    'carts', (select count(*) from public.carts),
+    'reviews', (select count(*) from public.reviews),
+    'errors', (select count(*) from public.error_log));
+end $$;
+revoke all on function public.demo_counts() from public, anon;
+grant execute on function public.demo_counts() to authenticated;
+
+create or replace function public.admin_reset_demo(p_confirm text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r jsonb; seq text;
+begin
+  if not public.is_owner() then raise exception 'للمالك فقط'; end if;
+  if coalesce(p_confirm,'') <> 'مسح' then raise exception 'اكتب كلمة التأكيد: مسح'; end if;
+  r := jsonb_build_object(
+    'orders', (select count(*) from public.orders),
+    'carts', (select count(*) from public.carts),
+    'reviews', (select count(*) from public.reviews));
+  delete from public.return_requests;
+  delete from public.reviews;
+  delete from public.orders;
+  delete from public.carts;
+  delete from public.error_log;
+  delete from public.ab_views;
+  delete from public.rate_events;
+  delete from public.otp_codes;
+  delete from public.referral_codes;
+  delete from public.coupons where code ~ '^(REF|RWD|THX)[0-9A-F]{6}$';
+  update public.coupons set used = 0;
+  foreach seq in array array['public.orders','public.reviews','public.return_requests','public.error_log'] loop
+    perform setval(pg_get_serial_sequence(seq, 'id'), 1, false);
+  end loop;
+  return r;
+end $$;
+revoke all on function public.admin_reset_demo(text) from public, anon;
+grant execute on function public.admin_reset_demo(text) to authenticated;
