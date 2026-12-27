@@ -556,7 +556,10 @@ async function loadProducts(){
       h("div",{style:"margin-top:10px"},h("b",{},"صور إضافية (معرض المنتج)"),imgsTa,up2),
       vbox,
       canCost?h("div",{style:"margin-top:8px"},h("label",{},"تكلفة المنتج الأساسي دج (سرية، للأرباح فقط. للخيارات: خانة «تكلفة» في كل خيار)"),cost0):"",
-      h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del,p.slug?h("button",{class:"b g",onclick:async()=>{const u=location.href.replace(/admin\.html.*$/,"")+"index.html?buy="+p.slug+"&utm_source=ad";try{await navigator.clipboard.writeText(u);msg("نُسخ رابط الإعلان: "+u)}catch(e){prompt("انسخ الرابط",u)}}},"🔗 رابط إعلان"):""));
+      h("div",{class:"row",style:"margin-top:8px"},h("label",{},act," ظاهر"),h("label",{},stk," متوفر"),save,del,p.id?h("button",{class:"b g",onclick:async()=>{if(!confirm("نسخ هذا المنتج كمنتج جديد مخفي؟"))return;try{
+        const c={};["name","descr","cat","price","old_price","emoji","image_url","stock","name_fr","descr_fr","cat_fr","variants","variant_label","variant_label_fr","images"].forEach(k=>{if(p[k]!==undefined)c[k]=p[k]});
+        c.name=(c.name||"")+" (نسخة)";c.slug=String(p.slug||"item").slice(0,60)+"-copy-"+Math.random().toString(36).slice(2,5);c.active=false;c.in_stock=p.in_stock!==false;
+        await api("products",{method:"POST",body:JSON.stringify(c)});msg("نُسخ المنتج (مخفي). عدّله ثم فعّله");showApp()}catch(e){msg(e.message,true)}}},"📄 نسخ"):"",p.slug?h("button",{class:"b g",onclick:async()=>{const u=location.href.replace(/admin\.html.*$/,"")+"index.html?buy="+p.slug+"&utm_source=ad";try{await navigator.clipboard.writeText(u);msg("نُسخ رابط الإعلان: "+u)}catch(e){prompt("انسخ الرابط",u)}}},"🔗 رابط إعلان"):""));
   }
   list.forEach(p=>box.append(editor(p)));
   const add=h("div",{class:"card"},h("b",{},"منتج جديد"),editor({}));
