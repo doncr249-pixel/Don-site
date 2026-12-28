@@ -87,12 +87,12 @@ footer a{color:var(--accent)}
 .pay input:checked+span{color:var(--main);font-weight:bold}
 .pay label:has(input:checked){border-color:var(--main);background:#e9f3ef}
 .pic{text-decoration:none}
-.lang{font-size:.85rem;color:#1f6f5c;text-decoration:none;border:1px solid #1f6f5c;border-radius:14px;padding:4px 10px;margin-inline:8px}
+.lang{font-size:.85rem;color:var(--main,#1f6f5c);text-decoration:none;border:1px solid var(--main,#1f6f5c);border-radius:14px;padding:4px 10px;margin-inline:8px}
 .pb h3 a{text-decoration:none;color:inherit}
 .wafloat{position:fixed;left:14px;bottom:14px;z-index:30;background:#25d366;color:#fff;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.7rem;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.3)}
 .empty{text-align:center;color:var(--muted);padding:30px 0}
 .fsw{font-size:.85rem;margin-bottom:6px}.fsb{height:6px;background:#e5ece9;border-radius:4px;margin-top:3px;overflow:hidden}.fsb i{display:block;height:100%;background:var(--main)}
-.cpn{display:flex;gap:6px;margin:6px 0}.cpn input{flex:1;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit}.cpn button{background:#e8a33d;border:0;border-radius:8px;padding:0 14px}
+.cpn{display:flex;gap:6px;margin:6px 0}.cpn input{flex:1;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit}.cpn button{background:var(--accent,#e8a33d);border:0;border-radius:8px;padding:0 14px}
 .cpm{font-size:.8rem;min-height:1em;margin-bottom:4px}.ups{padding:0 14px 8px}.ush{font-size:.85rem;color:var(--muted);margin:6px 0}
 .usr{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem;padding:4px 0}.usr button{background:var(--main);color:#fff;border:0;border-radius:50%;width:28px;height:28px}
 
@@ -185,7 +185,7 @@ html.fx .p.tilt .pic{text-shadow:0 14px 14px rgba(0,0,0,.25)}
   <p>© 2026 متجر الطبيعة · كل الحقوق محفوظة</p>
   <p><a href="track.html">📦 تتبع طلبي</a></p>
   <p><a href="account.html">👤 طلباتي</a></p>
-  <p><button id="pwa" type="button" style="display:none;background:#1f6f5c;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer"></button></p>
+  <p><button id="pwa" type="button" style="display:none;background:var(--main,#1f6f5c);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer"></button></p>
   <p id="socials" style="margin-top:6px"></p>
   <p style="margin-top:6px">📞 <a id="tel" href="#">اتصل بنا</a> · 💬 <a id="wa" href="#">واتساب</a></p>
 </footer>
@@ -452,7 +452,7 @@ function renderUpsell(){
   });
 }
 let _cpTimer=null;
-function setCpMsg(t,bad){const m=$("cpMsg");m.textContent=t||"";m.style.color=bad?"#a22":"#1f6f5c"}
+function setCpMsg(t,bad){const m=$("cpMsg");m.textContent=t||"";m.style.color=bad?"#a22":"var(--main,#1f6f5c)"}
 async function applyCoupon(code,quiet){
   const sub=cart.reduce((s,i)=>s+unit(i).price*i.q,0);
   if(!code||!SB.on()||!sub){coupon=null;if(!quiet)setCpMsg("");return}
@@ -486,9 +486,15 @@ function saveAbandoned(){
 }
 $("phone").onchange=saveAbandoned;$("name").onchange=saveAbandoned;
 function openCart(){$("drawer").classList.add("show");$("ov").classList.add("show")}
+/* نتذكر بيانات الزبون على جهازه فقط بعد أول طلب ناجح، لتعبئة الطلب القادم تلقائيا */
+function saveCustomer(){try{localStorage.setItem("cust",JSON.stringify({n:$("name").value.trim().slice(0,100),p:$("phone").value.trim(),w:$("wilaya").value,a:$("addr").value.trim().slice(0,300)}))}catch(e){}}
+function prefillCustomer(){try{const c=JSON.parse(localStorage.getItem("cust")||"null");if(!c)return;
+  if(!$("name").value&&c.n)$("name").value=c.n;if(!$("phone").value&&/^0[5-7][0-9]{8}$/.test(c.p||""))$("phone").value=c.p;
+  if(!$("addr").value&&c.a)$("addr").value=c.a;
+  if(c.w&&[...$("wilaya").options].some(o=>o.value===c.w)&&!$("wilaya").dataset.touched){$("wilaya").value=c.w;$("wilaya").dispatchEvent(new Event("change"))}}catch(e){}}
 function closeAll(){$("drawer").classList.remove("show");$("ov").classList.remove("show");$("modal").classList.remove("show")}
 $("openCart").onclick=openCart;$("closeCart").onclick=closeAll;$("ov").onclick=closeAll;$("closeModal").onclick=()=>$("modal").classList.remove("show");
-$("checkout").onclick=()=>{if(!cart.length)return alert(T("empty"));track("InitiateCheckout",{value:totals().total,currency:"DZD",content_ids:cart.map(i=>String(i.id)),content_type:"product",num_items:cart.reduce((a,i)=>a+i.q,0)});refreshModal();$("modal").classList.add("show");loadTurnstile();saveAbandoned()};
+$("checkout").onclick=()=>{if(!cart.length)return alert(T("empty"));track("InitiateCheckout",{value:totals().total,currency:"DZD",content_ids:cart.map(i=>String(i.id)),content_type:"product",num_items:cart.reduce((a,i)=>a+i.q,0)});refreshModal();prefillCustomer();$("modal").classList.add("show");loadTurnstile();saveAbandoned()};
 $("wilaya").onchange=()=>{refreshModal();update()};
 document.querySelectorAll('input[name="dlv"]').forEach(r=>r.onchange=()=>{refreshModal();update()});
 
@@ -534,6 +540,7 @@ $("form").onsubmit=async e=>{
   track("Purchase",{value:t.total,currency:"DZD",content_ids:cart.map(i=>String(i.id)),content_type:"product",num_items:cart.reduce((a,i)=>a+i.q,0)},eid);
   reportOrder(orderNo,$("phone").value.trim(),eid);
   const phoneVal=$("phone").value.trim();
+  saveCustomer();
   cart=[];coupon=null;setCpMsg("");$("coupon").value="";update();closeAll();$("form").reset();
   if(pay==="online"&&payRaw!=="redot"&&(prov==="stripe"?stOn:chOn)&&orderNo){
     try{

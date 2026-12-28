@@ -1,0 +1,34 @@
+const { chromium } = require(process.env.PW||'playwright');
+const SB='https://test.supabase.co',base='http://localhost:'+(process.env.PORT||8898)+'/';
+const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'};
+let fails=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)fails++};
+(async()=>{
+ const br=await chromium.launch({executablePath:process.env.CHROME||undefined,args:['--no-sandbox']});
+ const ctx=await br.newContext({viewport:{width:420,height:900},serviceWorkers:'block'});
+ const orders=[];
+ await ctx.route('**/config.js*',r=>r.fulfill({contentType:'application/javascript',body:'window.SUPABASE_CONFIG={url:"'+SB+'",key:"eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.x"};'}));
+ await ctx.route(SB+'/**',async r=>{const q=r.request(),u=q.url(),m=q.method();
+   if(m==='OPTIONS')return r.fulfill({status:204,headers:cors});
+   const j=b=>r.fulfill({status:200,headers:{...cors,'content-type':'application/json'},body:JSON.stringify(b)});
+   if(u.includes('/rest/v1/products'))return j([{id:1,slug:'p1',name:'منتج 1',descr:'x',cat:'c',price:1000,emoji:'🧴',active:true,in_stock:true,stock:null,variants:[]}]);
+   if(u.includes('/rpc/create_order')||u.includes('/functions/v1/order')){orders.push(1);return j({id:9,subtotal:1000,discount:0,shipping:600,total:1600})}
+   return j([]);});
+ const pg=await ctx.newPage();const errs=[];pg.on('pageerror',e=>{if(!/localStorage/.test(String(e)))errs.push(String(e))});pg.on('dialog',d=>d.accept());
+ await pg.addInitScript(()=>{window.open=()=>({closed:true,focus(){}});try{if(!sessionStorage.getItem('seeded')){localStorage.setItem('cart',JSON.stringify([{id:1,q:1}]));sessionStorage.setItem('seeded','1')}}catch(e){}});
+ await pg.goto(base);await pg.waitForTimeout(1200);
+ await pg.click('#openCart');await pg.click('#checkout');await pg.waitForTimeout(300);
+ ok('first time: form empty',(await pg.inputValue('#name'))===''&&(await pg.inputValue('#phone'))==='');
+ await pg.fill('#name','Ali Test');await pg.fill('#phone','0555123456');await pg.fill('#addr','rue 1 alger');
+ await pg.selectOption('#wilaya',{index:16});
+ const wv=await pg.inputValue('#wilaya');
+ await pg.click('#form button[type=submit], #form .full');await pg.waitForTimeout(900);
+ ok('order sent',orders.length>=1);
+ await pg.goto(base);await pg.waitForTimeout(600);
+ await pg.evaluate(()=>localStorage.setItem('cart',JSON.stringify([{id:1,q:1}])));
+ await pg.goto(base);await pg.waitForTimeout(1200);
+ await pg.click('#openCart');await pg.click('#checkout');await pg.waitForTimeout(400);
+ ok('second time: name/phone/address prefilled',(await pg.inputValue('#name'))==='Ali Test'&&(await pg.inputValue('#phone'))==='0555123456'&&(await pg.inputValue('#addr'))==='rue 1 alger');
+ ok('wilaya prefilled',(await pg.inputValue('#wilaya'))===wv);
+ ok('no page errors',errs.length===0);if(errs.length)console.log(errs);
+ await br.close();console.log('FAILS',fails);process.exit(fails?1:0);
+})();

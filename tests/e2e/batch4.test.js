@@ -34,6 +34,20 @@ let fails=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)fails++};
  ok('expired offer hidden',await pg.locator('#offerBar').count()===0);
  ok('no trust section when empty',!(await pg.locator('#trust').isVisible()));
  await ctx.close();
+ // 2b) هوية بصرية من الإعدادات
+ ctx=await mk([{key:'color_main',value:'#aa0000'},{key:'color_accent',value:'#00aa00'},{key:'logo_url',value:'https://img.test/logo.png'}]);
+ await ctx.route('https://img.test/**',r=>r.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==','base64')}));
+ pg=await ctx.newPage();await pg.goto(base+'index.html');await pg.waitForTimeout(1500);
+ ok('theme main color applied',(await pg.evaluate(()=>document.documentElement.style.getPropertyValue('--main')))==='#aa0000'&&(await pg.evaluate(()=>document.documentElement.style.getPropertyValue('--main-d')))==='#7a0000');
+ ok('theme accent applied',(await pg.evaluate(()=>document.documentElement.style.getPropertyValue('--accent')))==='#00aa00');
+ ok('logo image added once',await pg.locator('a.logo img.brandlogo').count()===1);
+ await pg.goto(base+'track.html');await pg.waitForTimeout(1200);
+ ok('theme reaches other pages (button color)',(await pg.evaluate(()=>getComputedStyle(document.querySelector('button')).backgroundColor))==='rgb(170, 0, 0)');
+ await ctx.close();
+ ctx=await mk([{key:'color_main',value:'red;}</style>'},{key:'logo_url',value:'javascript:alert(1)'}]);
+ pg=await ctx.newPage();await pg.goto(base+'index.html');await pg.waitForTimeout(1200);
+ ok('invalid color/logo ignored',(await pg.evaluate(()=>document.documentElement.style.getPropertyValue('--main')))===''&&await pg.locator('a.logo img').count()===0);
+ await ctx.close();
  // 3) استيراد CSV في الأدمين
  const posted=[];
  ctx=await mk([],(u,m,q,j)=>{

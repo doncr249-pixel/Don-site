@@ -168,7 +168,7 @@ function applySettings(rows){
     if(on&&CONFIG.onlinePay==="stripe")on.style.display="none";
     const rd=document.getElementById("payRedotL");if(rd)rd.style.display=(CONFIG.redotId&&(CONFIG.redotRate||CONFIG.stripeRate)>0)?"":"none"}catch(e){}
   const txt=v=>typeof v==="string"&&v.length<=2500?v:"";
-  CONFIG.about=txt(m.about_text);CONFIG.aboutFr=txt(m.about_text_fr);CONFIG.policy=txt(m.policy_text);CONFIG.policyFr=txt(m.policy_text_fr);CONFIG.faq=String(m.faq_text||"").slice(0,4000);CONFIG.offer={t:String(m.offer_text||"").slice(0,120),f:String(m.offer_text_fr||"").slice(0,120),end:Date.parse(m.offer_end||"")||0};CONFIG.trust=String(m.trust_text||"").slice(0,1000);CONFIG.trustFr=String(m.trust_text_fr||"").slice(0,1000);CONFIG.faqFr=String(m.faq_text_fr||"").slice(0,4000);
+  CONFIG.about=txt(m.about_text);CONFIG.aboutFr=txt(m.about_text_fr);CONFIG.policy=txt(m.policy_text);CONFIG.policyFr=txt(m.policy_text_fr);CONFIG.faq=String(m.faq_text||"").slice(0,4000);CONFIG.theme={main:m.color_main||"",accent:m.color_accent||"",logo:m.logo_url||""};CONFIG.offer={t:String(m.offer_text||"").slice(0,120),f:String(m.offer_text_fr||"").slice(0,120),end:Date.parse(m.offer_end||"")||0};CONFIG.trust=String(m.trust_text||"").slice(0,1000);CONFIG.trustFr=String(m.trust_text_fr||"").slice(0,1000);CONFIG.faqFr=String(m.faq_text_fr||"").slice(0,4000);
   if(m.courier_track_url&&/^https:\/\/[^\s{}]+\{code\}[^\s{}]*$/.test(m.courier_track_url))CONFIG.courierUrl=m.courier_track_url;
   if(m.whatsapp)CONFIG.whatsapp=String(m.whatsapp).replace(/\D/g,"");
   if(m.phone)CONFIG.phone=String(m.phone).replace(/[^0-9+]/g,"");
@@ -192,7 +192,7 @@ const vMax=v=>v.stock==null?20:Math.max(0,Math.min(20,v.stock));
 const getVar=(p,id)=>p&&p.variants&&id?p.variants.find(v=>v.id===id):null;
 function priceFrom(p){const a=(p.variants||[]).filter(vAvail).map(v=>v.price);return a.length?Math.min(...a):p.price}
 window.SELV="";
-(function(){const st=document.createElement("style");st.textContent=".vlabel{font-weight:bold;margin:12px 0 6px}.vrow{display:flex;flex-wrap:wrap;gap:8px}.vbtn{border:1px solid #bbb;background:#fff;border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}.vbtn.on{border-color:#1f6f5c;background:#e9f3ef;color:#1f6f5c;font-weight:bold}.vbtn:disabled{opacity:.45;text-decoration:line-through;cursor:not-allowed}";document.head.appendChild(st)})();
+(function(){const st=document.createElement("style");st.textContent=".vlabel{font-weight:bold;margin:12px 0 6px}.vrow{display:flex;flex-wrap:wrap;gap:8px}.vbtn{border:1px solid #bbb;background:#fff;border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}.vbtn.on{border-color:var(--main,#1f6f5c);background:#e9f3ef;color:var(--main,#1f6f5c);font-weight:bold}.vbtn:disabled{opacity:.45;text-decoration:line-through;cursor:not-allowed}";document.head.appendChild(st)})();
 /* يرسم أزرار الخيارات داخل #vars ويحدّث السعر وزر الإضافة. يستعملها صفحة المنتج الثابتة والديناميكية */
 function initVariants(p){
   const box=document.getElementById("vars");if(!box)return;box.replaceChildren();window.SELV="";
@@ -298,7 +298,24 @@ function applyBrand(){
   while((n=w.nextNode())){const t=n.parentNode.nodeName;if(t==="SCRIPT"||t==="STYLE")continue;if(n.nodeValue.includes(DEFAULT_BRAND))n.nodeValue=n.nodeValue.split(DEFAULT_BRAND).join(b)}
   document.title=document.title.split(DEFAULT_BRAND).join(b);
 }
+/* ====== الهوية البصرية من لوحة التحكم: ألوان وشعار ====== */
+function applyTheme(){
+  try{
+    const C=CONFIG.theme||{},root=document.documentElement,hex=/^#[0-9a-fA-F]{6}$/;
+    const dark=h=>"#"+[1,3,5].map(i=>Math.round(parseInt(h.slice(i,i+2),16)*.72).toString(16).padStart(2,"0")).join("");
+    if(hex.test(C.main||"")){root.style.setProperty("--main",C.main);root.style.setProperty("--main-d",dark(C.main));
+      const tc=document.querySelector("meta[name=theme-color]");if(tc)tc.content=C.main}
+    if(hex.test(C.accent||""))root.style.setProperty("--accent",C.accent);
+    if(/^https:\/\/[^\s"'<>]+$/.test(C.logo||"")&&document.body){
+      document.querySelectorAll("a.logo").forEach(a=>{if(a.querySelector("img.brandlogo"))return;
+        const im=document.createElement("img");im.className="brandlogo";im.src=C.logo;im.alt="";im.style.cssText="height:32px;width:auto;vertical-align:middle;margin-inline-end:8px;border-radius:6px";
+        im.onerror=()=>im.remove();a.prepend(im);
+        const f=a.childNodes[1];if(f&&f.nodeType===3)f.nodeValue=f.nodeValue.replace(/^\s*\p{Extended_Pictographic}\uFE0F?\s*/u,"")})
+    }
+  }catch(e){}
+}
 loadRemote().then(()=>{if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",applyBrand);else applyBrand()});
+loadRemote().then(()=>{if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",applyTheme);else applyTheme()});
 
 
 /* ====== تقييمات (للصفحات) ====== */

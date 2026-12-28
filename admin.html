@@ -569,6 +569,9 @@ async function loadProducts(){
 const SET_FIELDS=[
   ["store_name","اسم المتجر (يتغير في الصفحات مباشرة)","text",v=>v.length>=2&&v.length<=40&&!/[<>]/.test(v)],
   ["store_name_fr","اسم المتجر بالفرنسية (Boutique ...)","text",v=>v.length>=2&&v.length<=40&&!/[<>]/.test(v)],
+  ["color_main","اللون الرئيسي للمتجر (مثل #1f6f5c، اتركه فارغا للافتراضي)","text",v=>/^#[0-9a-fA-F]{6}$/.test(v)],
+  ["color_accent","لون الأزرار المميزة (مثل #e8a33d)","text",v=>/^#[0-9a-fA-F]{6}$/.test(v)],
+  ["logo_url","رابط الشعار (https، صورة مربعة أو أفقية صغيرة)","url",v=>/^https:\/\/[^\s"'<>]+$/.test(v)],
   ["whatsapp","رقم واتساب (بصيغة دولية بلا + مثل 213550123456)","tel",v=>/^[0-9]{10,15}$/.test(v)],
   ["phone","رقم الهاتف للعرض","tel",v=>/^[0-9+ ]{8,20}$/.test(v)],
   ["payment_link","رابط الدفع الإلكتروني (Chargily أو غيره)","url",v=>/^https:\/\//.test(v)],
