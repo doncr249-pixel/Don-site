@@ -681,6 +681,27 @@ async function loadSettings(){
     h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{try{const e=ofE.value?new Date(ofE.value).toISOString():"";
       if((ofT.value.trim()||ofF.value.trim())&&!e)return msg("حدّد وقت انتهاء العرض",true);
       await putSet({offer_text:ofT.value.trim(),offer_text_fr:ofF.value.trim(),offer_end:e,trust_text:trA.value.trim().slice(0,1000),trust_text_fr:trF.value.trim().slice(0,1000)});msg("تم الحفظ")}catch(x){msg(x.message,true)}}},"حفظ"));
+  // معالج الإعداد الأول: خطوات قصيرة تستعمل نفس حقول الإعدادات
+  const WSTEPS=[
+    ["1/4 — الهوية",["store_name","store_name_fr","color_main","color_accent","logo_url"]],
+    ["2/4 — التواصل",["whatsapp","phone","instagram","facebook","tiktok"]],
+    ["3/4 — التوصيل",["shipping_fee","free_shipping_from","store_wilaya_fr"]],
+    ["4/4 — الدفع الإلكتروني",["payment_link"]]];
+  const wizBody=h("div",{}),wiz=h("div",{class:"card",id:"wizard"});
+  let wi=0;
+  const wizDraw=()=>{
+    const [title,keys]=WSTEPS[wi],ins={};
+    wizBody.replaceChildren(h("b",{},"🚀 معالج الإعداد الأول — "+title),
+      ...keys.map(k=>{const f=SET_FIELDS.find(x=>x[0]===k);const i=h("input",{type:f[2]==="number"?"number":"text",value:cur[k]||"",dir:"ltr"});ins[k]=i;return h("div",{style:"margin-top:8px"},h("label",{class:"muted"},f[1]),i)}),
+      wi===3?h("div",{class:"muted",style:"margin-top:8px"},"مفاتيح الدفع (Chargily/Stripe) والإشعارات تضيفها في بطاقاتها أسفل هذه الصفحة. كل ميزة تبقى معطّلة حتى تضيف مفتاحها."):"",
+      h("div",{class:"row",style:"margin-top:10px"},
+        wi>0?h("button",{class:"b g",onclick:()=>{wi--;wizDraw()}},"السابق"):"",
+        h("button",{class:"b",onclick:async()=>{
+          const out={};for(const k of keys){const v=ins[k].value.trim(),f=SET_FIELDS.find(x=>x[0]===k);if(v&&!f[3](v))return msg("قيمة غير صالحة: "+f[1],true);out[k]=v}
+          try{await putSet(out);Object.assign(cur,out);if(wi<WSTEPS.length-1){wi++;wizDraw()}else{wizBody.replaceChildren(h("b",{},"✅ انتهى الإعداد الأول"),h("div",{class:"muted",style:"margin-top:6px"},"راجع «قائمة الإطلاق» في تبويب الإحصائيات لترى ما بقي، ثم استعمل «تجهيز المتجر للبيع» لمسح الطلبات التجريبية."),h("button",{class:"b g",style:"margin-top:8px",onclick:()=>{wi=0;wizDraw()}},"إعادة المعالج"))}
+          }catch(e){msg(e.message,true)}}},wi<WSTEPS.length-1?"حفظ والتالي":"حفظ وإنهاء")));
+  };
+  wiz.append(wizBody);wizDraw();
   // تجهيز للبيع: مسح البيانات التجريبية
   const dcInfo=h("div",{class:"muted",style:"margin:6px 0"},"...");
   const dcRefresh=async()=>{try{const c=await api("rpc/demo_counts",{method:"POST",body:"{}"});dcInfo.textContent="الموجود الآن: "+c.orders+" طلب، "+c.carts+" سلة، "+c.reviews+" تقييم، "+c.errors+" خطأ مسجّل"}catch(e){dcInfo.textContent=e.message}};
@@ -805,7 +826,7 @@ async function loadSettings(){
   const ob=h("div",{class:"card"},h("b",{},"✅ تجهيز المتجر للإطلاق ("+doneReq+"/"+totReq+" من الأساسيات)"),
     h("div",{class:"muted",style:"margin:4px 0 8px"},"كل شيء يتغير من هنا بلا كود. ⭐ = أساسي، ○ = اختياري."));
   ITEMS.forEach(([must,lab,ok,where])=>ob.append(h("div",{class:"row",style:"margin-bottom:4px"},h("span",{},ok?"✅":(must?"⭐":"○")),h("span",{style:"flex:1"},lab),h("span",{class:"muted"},ok?"":where))));
-  app.append(ob,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,ofc,abc,dcc,grow,prot,wa,errs,bk,adm,conn);
+  app.append(ob,wiz,box,capiCard,feedCard,payCard,redotCard,tsCard,ship,blk,tg,txt,ofc,abc,dcc,grow,prot,wa,errs,bk,adm,conn);
 }
 async function shippingCard(){
   const rows=await api("shipping_rates?select=*&order=wilaya_code");

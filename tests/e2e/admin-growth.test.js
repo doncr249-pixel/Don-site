@@ -15,6 +15,7 @@ let fails=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)fails++};
    if(u.includes('claim_admin'))return j('owner');
    if(u.includes('/rpc/weekly_report'))return j(rep);
    if(u.includes('/rpc/send_report')){reqs.push('send');return j(null)}
+   if(u.includes('/rest/v1/settings')&&m==='POST'){reqs.push('set '+q.postData());return j([])}
    if(u.includes('/rpc/demo_counts'))return j({orders:4,carts:2,reviews:1,errors:0});
    if(u.includes('/rpc/admin_reset_demo')){reqs.push('reset '+q.postData());return j({orders:4,carts:2,reviews:1})}
    if(u.includes('/rest/v1/return_requests')){if(m==='PATCH'){reqs.push('patch '+q.postData());return j([])}return j([{id:3,order_id:1,phone:'0555123456',reason:'تالف',status:'pending',admin_note:null,orders:{name:'علي',items:[{name:'زيت',q:1}],total:2500}}])}
@@ -42,6 +43,17 @@ let fails=0;const ok=(n,c)=>{console.log(c?'PASS':'FAIL',n);if(!c)fails++};
  ok('cancelled prompt sends nothing',!reqs.some(x=>x.startsWith('reset')));
  pg.once('dialog',d=>d.accept('مسح'));await pg.click('button:has-text("مسح البيانات التجريبية")');await pg.waitForTimeout(400);
  ok('confirmed reset sends confirmation word',reqs.some(x=>x.startsWith('reset')&&x.includes('مسح')));
+ ok('wizard shown first',(await pg.locator('#wizard').innerText()).includes('1/4'));
+ await pg.fill('#wizard input >> nth=0','متجر تجريبي');
+ await pg.fill('#wizard input >> nth=2','red');
+ await pg.click('#wizard button:has-text("حفظ والتالي")');await pg.waitForTimeout(300);
+ ok('invalid color blocks step',(await pg.locator('#wizard').innerText()).includes('1/4')&&!reqs.some(x=>x.startsWith('set')));
+ await pg.fill('#wizard input >> nth=2','#aa0000');
+ await pg.click('#wizard button:has-text("حفظ والتالي")');await pg.waitForTimeout(400);
+ ok('valid step saves and moves on',(await pg.locator('#wizard').innerText()).includes('2/4')&&reqs.some(x=>x.startsWith('set')&&x.includes('#aa0000')&&x.includes('store_name')));
+ for(const n of [2,3])await pg.click('#wizard button:has-text("حفظ والتالي")'),await pg.waitForTimeout(250);
+ await pg.click('#wizard button:has-text("حفظ وإنهاء")');await pg.waitForTimeout(300);
+ ok('wizard finishes',(await pg.locator('#wizard').innerText()).includes('انتهى الإعداد'));
  ok('no page errors',errs.length===0);if(errs.length)console.log(errs);
  await br.close();console.log('FAILS',fails);process.exit(fails?1:0);
 })();
